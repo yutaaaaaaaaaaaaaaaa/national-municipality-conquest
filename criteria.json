@@ -1,0 +1,118 @@
+{
+  "criteria": [
+    {
+      "id": "population",
+      "name": "人口",
+      "direction": "higher",
+      "unit": "人"
+    },
+    {
+      "id": "population_change_rate",
+      "name": "人口増減率",
+      "direction": "higher",
+      "unit": "%"
+    },
+    {
+      "id": "day_night_ratio",
+      "name": "昼夜間人口比率",
+      "direction": "higher",
+      "unit": "%"
+    },
+    {
+      "id": "business_establishments",
+      "name": "事業所数",
+      "direction": "higher",
+      "unit": "事業所"
+    },
+    {
+      "id": "population_density",
+      "name": "人口密度",
+      "direction": "higher",
+      "unit": "人/km2"
+    },
+    {
+      "id": "average_age",
+      "name": "平均年齢",
+      "direction": "lower",
+      "unit": "歳"
+    },
+    {
+      "id": "unemployment_rate",
+      "name": "失業率",
+      "direction": "lower",
+      "unit": "%"
+    },
+    {
+      "id": "life_expectancy",
+      "name": "平均寿命",
+      "direction": "higher",
+      "unit": "年"
+    },
+    {
+      "id": "foreign_resident_share",
+      "name": "外国人住民割合",
+      "direction": "higher",
+      "unit": "%"
+    },
+    {
+      "id": "working_age_share",
+      "name": "生産年齢人口比率",
+      "direction": "higher",
+      "unit": "%"
+    },
+    {
+      "id": "elderly_share",
+      "name": "65歳以上人口割合",
+      "direction": "lower",
+      "unit": "%"
+    },
+    {
+      "id": "fiscal_strength_index",
+      "name": "財政力指数",
+      "direction": "higher",
+      "unit": "指数"
+    },
+    {
+      "id": "tertiary_industry_share",
+      "name": "第三次産業就業者割合",
+      "direction": "higher",
+      "unit": "%"
+    },
+    {
+      "id": "manufacturing_shipments",
+      "name": "製造品出荷額",
+      "direction": "higher",
+      "unit": "万円"
+    },
+    {
+      "id": "university_students_per_10k",
+      "name": "人口1万人あたり大学生数",
+      "direction": "higher",
+      "unit": "人"
+    },
+    {
+      "id": "out_commuting_share",
+      "name": "他市町村への通勤・通学者割合",
+      "direction": "higher",
+      "unit": "%"
+    },
+    {
+      "id": "population_index_2050",
+      "name": "2050年人口指数",
+      "direction": "higher",
+      "unit": "指数"
+    },
+    {
+      "id": "housing_starts_per_1k",
+      "name": "人口1000人あたり新設住宅着工数",
+      "direction": "higher",
+      "unit": "戸"
+    },
+    {
+      "id": "taxable_income_per_capita",
+      "name": "一人当たり課税対象所得",
+      "direction": "higher",
+      "unit": "千円"
+    }
+  ]
+}

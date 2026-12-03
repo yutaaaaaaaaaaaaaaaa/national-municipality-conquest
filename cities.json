@@ -1,0 +1,8 @@
+{
+  "metadata": {
+    "schema_version": 1,
+    "note": "実データ投入前の空データ。数値を推測で作らない。",
+    "last_updated": null
+  },
+  "cities": []
+}
