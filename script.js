@@ -194,7 +194,11 @@ async function loadMap() {
     return;
   }
 
-  map = L.map("map").setView([36.5, 137.5], 5);
+  // Canvasで境界線を描画して負荷を軽減
+  map = L.map("map", {
+    preferCanvas: true,
+    zoomControl: true
+  }).setView([36.5, 137.5], 5);
 
   L.tileLayer(
     "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
@@ -204,19 +208,36 @@ async function loadMap() {
     }
   ).addTo(map);
 
-  try {
-    $("mapStatus").textContent =
-      "全国の自治体境界を読み込んでいます...";
+  $("mapStatus").textContent =
+    "背景地図を表示しました。自治体境界を読み込んでいます...";
 
-    const response = await fetch(GEOJSON_URL);
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 60000);
+
+    let response;
+
+    try {
+      response = await fetch(GEOJSON_URL, {
+        signal: controller.signal
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
 
     if (!response.ok) {
-      throw new Error("地図データを取得できません");
+      throw new Error("地図データ取得エラー：" + response.status);
     }
 
     const geojson = await response.json();
 
+    $("mapStatus").textContent =
+      "自治体の境界を描画しています...";
+
+    const renderer = L.canvas({ padding: 0.5 });
+
     municipalityLayer = L.geoJSON(geojson, {
+      renderer: renderer,
       style: featureStyle,
 
       onEachFeature: (feature, layer) => {
@@ -237,7 +258,7 @@ async function loadMap() {
     }
 
     $("mapStatus").textContent =
-      "地図の準備ができました！自治体を選択してください。";
+      "全国の自治体境界を表示しました！";
 
     updateScreen();
 
@@ -245,7 +266,9 @@ async function loadMap() {
     console.error(error);
 
     $("mapStatus").textContent =
-      "地図データの読み込みに失敗しました。";
+      error.name === "AbortError"
+        ? "地図データの読み込みが60秒でタイムアウトしました。"
+        : "自治体境界の読み込みに失敗しました。ページを再読み込みしてください。";
   }
 }
 
