@@ -1,1 +1,57 @@
 
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>全国市区町村争奪戦</title>
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+</head>
+<body>
+  <header>
+    <h1>全国市区町村争奪戦</h1>
+    <p>3 PLAYERS ・ TERRITORY STRATEGY</p>
+  </header>
+
+  <main>
+    <section class="status">
+      <div>登録自治体 <strong id="cityCount">0</strong></div>
+      <div>選択中 <strong id="selectedName">なし</strong></div>
+    </section>
+
+    <section class="map-section">
+      <h2>全国領土マップ</h2>
+      <p>地図をドラッグして移動、＋／−で拡大縮小できます。自治体をタップしてください。</p>
+      <div id="map"></div>
+      <p id="mapStatus">地図を読み込んでいます...</p>
+    </section>
+
+    <section class="details">
+      <h2>自治体情報</h2>
+      <div id="detail">
+        地図上の自治体をタップしてください。
+      </div>
+      <h3>領土の設定（動作確認用）</h3>
+      <div class="buttons">
+        <button class="player-a" onclick="assignOwner('A')">Aが獲得</button>
+        <button class="player-b" onclick="assignOwner('B')">Bが獲得</button>
+        <button class="player-c" onclick="assignOwner('C')">Cが獲得</button>
+        <button class="neutral" onclick="assignOwner('')">中立に戻す</button>
+      </div>
+    </section>
+
+    <section class="legend">
+      <span>🟦 プレイヤーA</span>
+      <span>🟥 プレイヤーB</span>
+      <span>🟩 プレイヤーC</span>
+      <span>⬜ 中立</span>
+    </section>
+  </main>
+
+  <footer>全国市区町村争奪戦</footer>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="./script.js"></script>
+</body>
+</html>
