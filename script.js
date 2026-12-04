@@ -1,0 +1,674 @@
+
+const GEOJSON_URL =
+  "https://raw.githubusercontent.com/smartnews-smri/japan-topography/main/data/municipality/geojson/s0001/N03-21_210101.json";
+
+const SAVE_KEY = "municipality-conquest-game-v4";
+const PLAYERS = ["A", "B", "C"];
+const INITIAL_TERRITORIES = 5;
+const REQUIRED_STATS = 15; // 19項目中、最低15項目が必要
+const SEARCH_ATTEMPTS = 60;
+
+let map;
+let municipalityLayer;
+let selectedFeature = null;
+let selectedLayer = null;
+let selectedKey = null;
+
+let owners = {};
+let currentTurn = 0;
+let setupComplete = false;
+
+let featureByKey = {};
+let cities = [];
+let criteria = [];
+let cityScores = {};
+let candidates = [];
+let boundaryByKey = {};
+let bboxByKey = {};
+let adjacencyCache = {};
+
+// ---------- 基本情報 ----------
+
+const $ = id => document.getElementById(id);
+
+function getKey(feature) {
+  const p = feature.properties || {};
+  const prefecture = p.N03_001 || "";
+  const name =
+    p.N03_004 || p.N03_003 || p.N03_002 || "名称不明";
+
+  return prefecture + "_" + name;
+}
+
+function getName(feature) {
+  const p = feature.properties || {};
+  return p.N03_004 || p.N03_003 || p.N03_002 || "名称不明";
+}
+
+function getPrefecture(feature) {
+  return (feature.properties || {}).N03_001 || "";
+}
+
+function getOwner(feature) {
+  return owners[getKey(feature)] || "";
+}
+
+function getColor(owner) {
+  if (owner === "A") return "#2563eb";
+  if (owner === "B") return "#dc2626";
+  if (owner === "C") return "#16a34a";
+  return "#cbd5e1";
+}
+
+function featureStyle(feature) {
+  const selected = selectedKey === getKey(feature);
+
+  return {
+    color: selected ? "#facc15" : "#475569",
+    weight: selected ? 3 : 0.7,
+    fillColor: getColor(getOwner(feature)),
+    fillOpacity: 0.8
+  };
+}
+
+// ---------- 保存・読み込み ----------
+
+function saveGame() {
+  localStorage.setItem(SAVE_KEY, JSON.stringify({
+    owners,
+    currentTurn,
+    setupComplete
+  }));
+}
+
+function loadGame() {
+  try {
+    const saved = JSON.parse(
+      localStorage.getItem(SAVE_KEY) || "{}"
+    );
+
+    owners = saved.owners || {};
+    currentTurn = Number.isInteger(saved.currentTurn)
+      ? saved.currentTurn % 3
+      : 0;
+    setupComplete = saved.setupComplete === true;
+  } catch (error) {
+    owners = {};
+    currentTurn = 0;
+    setupComplete = false;
+  }
+}
+
+function countTerritories(player) {
+  return Object.values(owners).filter(
+    owner => owner === player
+  ).length;
+}
+
+// ---------- 都市力計算 ----------
+
+async function loadCities() {
+  const [cityResponse, criteriaResponse] = await Promise.all([
+    fetch("./data/cities.json"),
+    fetch("./data/criteria.json")
+  ]);
+
+  if (!cityResponse.ok || !criteriaResponse.ok) {
+    throw new Error("都市データまたは評価項目を読み込めません。");
+  }
+
+  const cityData = await cityResponse.json();
+  const criteriaData = await criteriaResponse.json();
+
+  cities = Array.isArray(cityData)
+    ? cityData
+    : (cityData.cities || []);
+
+  criteria = criteriaData.criteria || [];
+
+  if (criteria.length !== 19) {
+    throw new Error("criteria.json の評価項目が19項目ではありません。");
+  }
+
+  if (cities.length === 0) {
+    throw new Error("cities.json に自治体データがありません。");
+  }
+
+  calculateCityScores();
+}
+
+function calculateCityScores() {
+  cityScores = {};
+
+  const records = cities.map(city => ({
+    key: (city.prefecture || city.prefecture_name || "") +
+      "_" + (city.name || city.name_ja || ""),
+    values: city.values || {}
+  })).filter(record => record.key !== "_");
+
+  const normalized = {};
+
+  for (const criterion of criteria) {
+    const id = criterion.id;
+
+    const valid = records
+      .map(record => ({
+        key: record.key,
+        value: Number(record.values[id])
+      }))
+      .filter(item => Number.isFinite(item.value));
+
+    if (valid.length === 0) continue;
+
+    valid.sort((a, b) => a.value - b.value);
+
+    const denominator = Math.max(1, valid.length - 1);
+
+    valid.forEach((item, index) => {
+      let score = (index / denominator) * 100;
+
+      if (criterion.direction !== "higher") {
+        score = 100 - score;
+      }
+
+      if (!normalized[item.key]) normalized[item.key] = [];
+      normalized[item.key].push(score);
+    });
+  }
+
+  for (const record of records) {
+    const scores = normalized[record.key] || [];
+
+    if (scores.length < REQUIRED_STATS) continue;
+
+    cityScores[record.key] =
+      scores.reduce((sum, value) => sum + value, 0) / scores.length;
+  }
+}
+
+// ---------- 隣接判定 ----------
+
+function prepareBoundaries() {
+  boundaryByKey = {};
+  bboxByKey = {};
+  adjacencyCache = {};
+
+  for (const [key, feature] of Object.entries(featureByKey)) {
+    try {
+      boundaryByKey[key] = turf.polygonToLine(feature);
+      bboxByKey[key] = turf.bbox(feature);
+    } catch (error) {
+      console.warn("境界データ作成エラー:", key, error);
+    }
+  }
+}
+
+function boxesMayTouch(a, b) {
+  if (!a || !b) return false;
+
+  const epsilon = 0.00001;
+
+  return !(
+    a[2] < b[0] - epsilon ||
+    b[2] < a[0] - epsilon ||
+    a[3] < b[1] - epsilon ||
+    b[3] < a[1] - epsilon
+  );
+}
+
+function areAdjacent(keyA, keyB) {
+  if (keyA === keyB) return false;
+
+  const cacheKey = [keyA, keyB].sort().join("|||");
+
+  if (adjacencyCache[cacheKey] !== undefined) {
+    return adjacencyCache[cacheKey];
+  }
+
+  const boundaryA = boundaryByKey[keyA];
+  const boundaryB = boundaryByKey[keyB];
+
+  if (
+    !boundaryA ||
+    !boundaryB ||
+    !boxesMayTouch(bboxByKey[keyA], bboxByKey[keyB])
+  ) {
+    adjacencyCache[cacheKey] = false;
+    return false;
+  }
+
+  try {
+    const overlap = turf.lineOverlap(
+      boundaryA,
+      boundaryB,
+      { tolerance: 0.01 }
+    );
+
+    const length = turf.length(overlap, {
+      units: "kilometers"
+    });
+
+    // 点で触れているだけの場合は隣接とみなさない
+    const result = length > 0.02;
+    adjacencyCache[cacheKey] = result;
+    return result;
+  } catch (error) {
+    console.warn("隣接判定エラー:", error);
+    adjacencyCache[cacheKey] = false;
+    return false;
+  }
+}
+
+function isAdjacentToPlayer(feature, player) {
+  const key = getKey(feature);
+
+  for (const [ownedKey, owner] of Object.entries(owners)) {
+    if (owner !== player || ownedKey === key) continue;
+
+    if (areAdjacent(key, ownedKey)) return true;
+  }
+
+  return false;
+}
+
+// ---------- 初期配置の自動抽選 ----------
+
+function randomItem(array) {
+  return array[Math.floor(Math.random() * array.length)];
+}
+
+function growTeam(seed, used, targetTotal) {
+  const team = [seed];
+  const teamKeys = new Set([seed.key]);
+  let total = seed.score;
+
+  while (team.length < INITIAL_TERRITORIES) {
+    const frontier = [];
+
+    for (const candidate of candidates) {
+      if (used.has(candidate.key) || teamKeys.has(candidate.key)) {
+        continue;
+      }
+
+      const adjacent = team.some(member =>
+        areAdjacent(candidate.key, member.key)
+      );
+
+      if (adjacent) frontier.push(candidate);
+    }
+
+    if (frontier.length === 0) return null;
+
+    const remaining = INITIAL_TERRITORIES - team.length;
+    const desiredScore = (targetTotal - total) / remaining;
+
+    frontier.sort((a, b) =>
+      Math.abs(a.score - desiredScore) -
+      Math.abs(b.score - desiredScore)
+    );
+
+    // 上位候補からランダムに選び、配置に変化を持たせる
+    const choicePool = frontier.slice(
+      0,
+      Math.min(7, frontier.length)
+    );
+
+    const chosen = randomItem(choicePool);
+
+    team.push(chosen);
+    teamKeys.add(chosen.key);
+    total += chosen.score;
+  }
+
+  return { team, total };
+}
+
+function createBalancedSetup() {
+  candidates = Object.entries(cityScores)
+    .filter(([key, score]) =>
+      featureByKey[key] &&
+      Number.isFinite(score) &&
+      boundaryByKey[key]
+    )
+    .map(([key, score]) => ({
+      key,
+      feature: featureByKey[key],
+      score
+    }));
+
+  if (candidates.length < 15) {
+    throw new Error(
+      "初期配置に必要な自治体データが不足しています。"
+    );
+  }
+
+  const averageScore =
+    candidates.reduce((sum, item) => sum + item.score, 0) /
+    candidates.length;
+
+  const targetTotal = averageScore * INITIAL_TERRITORIES;
+
+  let bestSetup = null;
+  let bestDifference = Infinity;
+
+  for (let attempt = 0; attempt < SEARCH_ATTEMPTS; attempt++) {
+    const used = new Set();
+    const teams = [];
+    let failed = false;
+
+    for (const player of PLAYERS) {
+      const available = candidates.filter(
+        candidate => !used.has(candidate.key)
+      );
+
+      if (available.length === 0) {
+        failed = true;
+        break;
+      }
+
+      const seed = randomItem(available);
+      const result = growTeam(seed, used, targetTotal);
+
+      if (!result) {
+        failed = true;
+        break;
+      }
+
+      result.team.forEach(item => used.add(item.key));
+      teams.push(result);
+    }
+
+    if (failed || teams.length !== 3) continue;
+
+    const totals = teams.map(team => team.total);
+    const difference = Math.max(...totals) - Math.min(...totals);
+
+    if (difference < bestDifference) {
+      bestDifference = difference;
+      bestSetup = teams;
+    }
+  }
+
+  if (!bestSetup) {
+    throw new Error(
+      "隣接する5自治体の組み合わせを作れませんでした。"
+    );
+  }
+
+  owners = {};
+
+  bestSetup.forEach((team, index) => {
+    const player = PLAYERS[index];
+
+    team.team.forEach(item => {
+      owners[item.key] = player;
+    });
+  });
+
+  currentTurn = 0;
+  setupComplete = true;
+  saveGame();
+
+  return bestSetup.map(team => team.total);
+}
+
+function autoSetup() {
+  if (setupComplete || Object.keys(owners).length > 0) return;
+
+  try {
+    const totals = createBalancedSetup();
+
+    $("mapStatus").textContent =
+      "初期配置完了！A・B・Cに各5自治体を自動配置しました。";
+
+    $("actionMessage").textContent =
+      "初期配置完了。通常の陣取りを開始します。";
+
+    console.log("各陣営の都市力合計:", totals);
+    updateScreen();
+  } catch (error) {
+    console.error(error);
+
+    $("mapStatus").textContent =
+      "自動配置できません：" + error.message;
+
+    $("actionMessage").textContent =
+      "自治体の統計データを確認してください。";
+  }
+}
+
+// ---------- ゲーム画面 ----------
+
+function canCapture(feature) {
+  const key = getKey(feature);
+
+  if (!setupComplete || owners[key]) return false;
+
+  return isAdjacentToPlayer(
+    feature,
+    PLAYERS[currentTurn]
+  );
+}
+
+function updateDetails() {
+  const button = $("captureButton");
+
+  if (!selectedFeature) {
+    $("detail").textContent =
+      "地図上の自治体を選択してください。";
+    button.disabled = true;
+    return;
+  }
+
+  const name = getName(selectedFeature);
+  const prefecture = getPrefecture(selectedFeature);
+  const owner = getOwner(selectedFeature);
+  const player = PLAYERS[currentTurn];
+
+  let message = prefecture + " " + name;
+  message += " ／ 所有者：" + (owner || "中立");
+
+  if (!setupComplete) {
+    message += " ／ 初期配置の準備中";
+  } else if (!owner && isAdjacentToPlayer(selectedFeature, player)) {
+    message += " ／ 境界を共有しています";
+  } else if (!owner) {
+    message += " ／ 自分の領土と隣接していません";
+  }
+
+  $("detail").textContent = message;
+  button.disabled = !canCapture(selectedFeature);
+  button.textContent = "この自治体を獲得する";
+}
+
+function updateScreen() {
+  const player = PLAYERS[currentTurn];
+
+  const colors = {
+    A: "#2563eb",
+    B: "#dc2626",
+    C: "#16a34a"
+  };
+
+  $("turnDisplay").textContent = setupComplete
+    ? "プレイヤー" + player + "のターン"
+    : "初期配置の準備中";
+
+  $("turnDisplay").style.background =
+    setupComplete ? colors[player] : "#64748b";
+
+  $("actionMessage").textContent = setupComplete
+    ? "自分の領土と境界を共有する中立自治体を獲得できます。"
+    : "統計データを読み込み、自動配置を準備しています。";
+
+  $("countA").textContent = countTerritories("A");
+  $("countB").textContent = countTerritories("B");
+  $("countC").textContent = countTerritories("C");
+
+  if (municipalityLayer) {
+    municipalityLayer.setStyle(featureStyle);
+  }
+
+  updateDetails();
+}
+
+function selectMunicipality(feature, layer) {
+  selectedFeature = feature;
+  selectedLayer = layer;
+  selectedKey = getKey(feature);
+  updateScreen();
+}
+
+// ---------- 領土獲得 ----------
+
+function captureSelected() {
+  if (!selectedFeature) return;
+
+  const key = selectedKey;
+  const player = PLAYERS[currentTurn];
+
+  if (owners[key]) {
+    alert("この自治体はすでに所有されています。");
+    return;
+  }
+
+  if (!canCapture(selectedFeature)) {
+    alert("自分の領土と境界を共有する自治体だけ獲得できます。");
+    return;
+  }
+
+  owners[key] = player;
+  currentTurn = (currentTurn + 1) % 3;
+
+  saveGame();
+  updateScreen();
+}
+
+// ---------- 地図読み込み ----------
+
+async function loadMap() {
+  if (!window.L || !window.turf) {
+    $("mapStatus").textContent =
+      "地図または隣接判定ライブラリを読み込めませんでした。";
+    return;
+  }
+
+  map = L.map("map", {
+    preferCanvas: true
+  }).setView([36.5, 137.5], 5);
+
+  L.tileLayer(
+    "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+    {
+      attribution: "&copy; OpenStreetMap contributors",
+      maxZoom: 18
+    }
+  ).addTo(map);
+
+  try {
+    $("mapStatus").textContent =
+      "自治体境界を読み込んでいます...";
+
+    const response = await fetch(GEOJSON_URL);
+
+    if (!response.ok) {
+      throw new Error("地図データ取得エラー：" + response.status);
+    }
+
+    const geojson = await response.json();
+
+    featureByKey = {};
+
+    municipalityLayer = L.geoJSON(geojson, {
+      renderer: L.canvas(),
+      style: featureStyle,
+
+      onEachFeature: (feature, layer) => {
+        const key = getKey(feature);
+        featureByKey[key] = feature;
+
+        layer.on("click", () => {
+          if (selectedLayer) {
+            municipalityLayer.resetStyle(selectedLayer);
+          }
+
+          selectMunicipality(feature, layer);
+        });
+      }
+    }).addTo(map);
+
+    const bounds = municipalityLayer.getBounds();
+
+    if (bounds.isValid()) {
+      map.fitBounds(bounds);
+    }
+
+    $("mapStatus").textContent =
+      "地図を読み込みました。統計データを確認しています...";
+
+    prepareBoundaries();
+
+    updateScreen();
+
+  } catch (error) {
+    console.error(error);
+    $("mapStatus").textContent =
+      "地図の読み込みに失敗しました：" + error.message;
+  }
+}
+
+// ---------- ボタン ----------
+
+$("captureButton").addEventListener(
+  "click",
+  captureSelected
+);
+
+$("resetButton").addEventListener("click", () => {
+  if (!confirm("領土・ターン・初期配置をすべてリセットしますか？")) {
+    return;
+  }
+
+  owners = {};
+  currentTurn = 0;
+  setupComplete = false;
+
+  selectedFeature = null;
+  selectedLayer = null;
+  selectedKey = null;
+
+  localStorage.removeItem(SAVE_KEY);
+
+  if (municipalityLayer) {
+    municipalityLayer.setStyle(featureStyle);
+  }
+
+  autoSetup();
+  updateScreen();
+});
+
+// ---------- ゲーム開始 ----------
+
+async function startGame() {
+  loadGame();
+
+  try {
+    await loadCities();
+    await loadMap();
+
+    if (!setupComplete && Object.keys(owners).length === 0) {
+      autoSetup();
+    } else {
+      updateScreen();
+    }
+  } catch (error) {
+    console.error(error);
+
+    $("mapStatus").textContent =
+      "準備できません：" + error.message;
+
+    updateScreen();
+  }
+}
+
+startGame();
