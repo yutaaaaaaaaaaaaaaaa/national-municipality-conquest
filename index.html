@@ -1,0 +1,64 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>全国市区町村争奪戦</title>
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+</head>
+<body>
+  <header>
+    <h1>全国市区町村争奪戦</h1>
+    <p>3 PLAYERS ・ TERRITORY STRATEGY</p>
+  </header>
+
+  <main>
+    <section class="turn-panel">
+      <h2>現在のターン</h2>
+      <div id="turnDisplay">プレイヤーA</div>
+      <div class="counts">
+        <span class="count-a">A：<b id="countA">0</b>自治体</span>
+        <span class="count-b">B：<b id="countB">0</b>自治体</span>
+        <span class="count-c">C：<b id="countC">0</b>自治体</span>
+      </div>
+    </section>
+
+    <section class="map-section">
+      <h2>全国領土マップ</h2>
+      <p>自治体をタップして選択し、獲得ボタンを押してください。</p>
+      <div id="map"></div>
+      <p id="mapStatus">地図を読み込んでいます...</p>
+    </section>
+
+    <section class="details">
+      <h2>選択中の自治体</h2>
+      <div id="detail">地図上の自治体を選択してください。</div>
+      <button id="captureButton" class="capture" disabled>
+        この自治体を獲得する
+      </button>
+      <p id="actionMessage"></p>
+    </section>
+
+    <section class="legend">
+      <span>🟦 プレイヤーA</span>
+      <span>🟥 プレイヤーB</span>
+      <span>🟩 プレイヤーC</span>
+      <span>⬜ 中立</span>
+    </section>
+
+    <section class="settings">
+      <button id="resetButton" class="reset">
+        ゲームデータをリセット
+      </button>
+      <p>※リセットすると全領土とターンの記録が消えます。</p>
+    </section>
+  </main>
+
+  <footer>全国市区町村争奪戦</footer>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="./script.js"></script>
+</body>
+</html>
