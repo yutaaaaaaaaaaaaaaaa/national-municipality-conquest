@@ -147,11 +147,11 @@ async function loadCities() {
 function calculateCityScores() {
   cityScores = {};
 
-  const records = cities.map(city => ({
-    key: (city.prefecture || city.prefecture_name || "") +
-      "_" + (city.name || city.name_ja || ""),
-    values: city.values || {}
-  })).filter(record => record.key !== "_");
+const records = cities.map(city => ({
+  key: String(city.code || "").trim(),
+  values: city.values || {}
+})).filter(record => record.key !== "");
+
 
   const normalized = {};
 
