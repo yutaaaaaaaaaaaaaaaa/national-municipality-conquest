@@ -160,7 +160,14 @@ function municipalityCode(v){
 
 function getAreaCode(obj){
  const value=obj?.VALUE || {};
- return municipalityCode(getAttr(value,"area"));
+ const raw=value["@regionCode"] ??
+           value["@area"] ??
+           value["@region"];
+ if(!raw) return "";
+
+ let code=String(raw).replace(/\D/g,"");
+ if(code.length===6) code=code.slice(0,5);
+ return code;
 }
 
 function getTime(obj){
