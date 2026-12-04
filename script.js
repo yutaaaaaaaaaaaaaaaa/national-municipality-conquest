@@ -33,6 +33,13 @@ const $ = id => document.getElementById(id);
 
 function getKey(feature) {
   const p = feature.properties || {};
+
+  // 国土交通省の行政区域コードを使用
+  const code = String(p.N03_007 || "").trim();
+
+  if (code) return code;
+
+  // コードがない場合の予備
   const prefecture = p.N03_001 || "";
   const name =
     p.N03_004 || p.N03_003 || p.N03_002 || "名称不明";
