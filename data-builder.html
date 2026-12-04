@@ -19,10 +19,10 @@ small{color:#687386}label{display:block;margin:10px 0}
 </head>
 <body><div class="wrap">
 <h1>全国市区町村・19項目データ統合ツール</h1>
-<p>人口JSONを読み込み、統計ダッシュボードAPIの公式指標情報から該当項目を探して、取得可能なデータを統合します。</p>
+<p>人口JSONまたは既存の統合JSONを読み込み、取得済みデータを保持したまま未取得項目を追加します。</p>
 <div class="panel">
 <h2>1. 人口データJSONを読み込む</h2>
-<label>先ほど作成した人口JSONを選択：<input id="file" type="file" accept=".json,application/json"></label>
+<label>人口JSONまたは前回の統合JSONを選択：<input id="file" type="file" accept=".json,application/json"></label>
 <div id="fileStatus" class="status">未読込</div>
 </div>
 <div class="panel">
@@ -60,9 +60,9 @@ const FIELDS=[
 {key:"tertiary_industry_share",name:"第三次産業就業者割合",terms:["第三次産業就業者割合","第3次産業就業者割合","第三次産業就業者","第3次産業就業者"],times:["2020CY00","2015CY00"]},
 {key:"manufacturing_shipments",name:"製造品出荷額",terms:["製造品出荷額等"],times:["2023CY00","2022CY00","2021CY00","2020CY00"]},
 {key:"university_students_per_10k",name:"人口1万人あたり大学生数",terms:["大学学生数","大学在学者数","大学生数"],times:["2023CY00","2022CY00","2021CY00","2020CY00"]},
-{key:"commuting_out_share",name:"他市町村への通勤・通学者割合",terms:["他市区町村への通勤","他市町村への通勤","流出人口","通勤通学者"],times:["2020CY00","2015CY00"]},
-{key:"population_2050_index",name:"2050年人口指数",terms:["将来人口指数","2050年人口","将来推計人口"],times:["2050CY00"]},
-{key:"housing_starts_per_1000",name:"人口1000人あたり新設住宅着工数",terms:["新設住宅着工戸数"],times:["2024CY00","2023CY00","2022CY00","2021CY00","2020CY00"]},
+{key:"out_commuting_share",name:"他市町村への通勤・通学者割合",terms:["他市区町村への通勤","他市町村への通勤","流出人口","通勤通学者"],times:["2020CY00","2015CY00"]},
+{key:"population_index_2050",name:"2050年人口指数",terms:["将来人口指数","2050年人口","将来推計人口"],times:["2050CY00"]},
+{key:"housing_starts_per_1k",name:"人口1000人あたり新設住宅着工数",terms:["新設住宅着工戸数"],times:["2024CY00","2023CY00","2022CY00","2021CY00","2020CY00"]},
 {key:"taxable_income_per_capita",name:"一人当たり課税対象所得",terms:["課税対象所得","納税義務者一人当たり","課税所得"],times:["2023CY00","2022CY00","2021CY00","2020CY00"]}
 ];
 let base=null,result=null;
