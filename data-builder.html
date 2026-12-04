@@ -141,6 +141,59 @@ $("run").addEventListener("click",async()=>{
   }catch(err){addItem(f,"処理エラー："+err.message,"bad");report.push({key:f.key,status:"エラー",error:err.message})}
   done++;$("bar").style.width=(done/19*100)+"%";
  }
+
+ // 公式統計から取得済みの基礎値がそろっている場合は、比率・密度を計算する。
+ // 既存の4項目やAPIで取得した値は上書きしない。
+ const val=(city,key)=>Number(city.values?.[key]);
+ const derive=(target,fn)=>{
+   let n=0;
+   for(const city of cities){
+     if(Number.isFinite(Number(city.values?.[target]))) continue;
+     const x=fn(city);
+     if(Number.isFinite(x)){city.values[target]=x;n++}
+   }
+   if(n) report.push({key:target,status:"公式基礎値から算出",derivedRegions:n});
+ };
+ derive("population_density",c=>{
+   const p=val(c,"population"),a=val(c,"total_area_km2");
+   return p>0&&a>0?p/a:NaN;
+ });
+ derive("foreign_resident_share",c=>{
+   const p=val(c,"population"),f=val(c,"foreign_population");
+   return p>0&&f>=0?f/p*100:NaN;
+ });
+ derive("working_age_share",c=>{
+   const p=val(c,"population"),w=val(c,"working_age_population");
+   return p>0&&w>=0?w/p*100:NaN;
+ });
+ derive("elderly_share",c=>{
+   const p=val(c,"population"),e=val(c,"elderly_population");
+   return p>0&&e>=0?e/p*100:NaN;
+ });
+ derive("day_night_ratio",c=>{
+   const p=val(c,"population"),d=val(c,"daytime_population");
+   return p>0&&d>=0?d/p*100:NaN;
+ });
+ derive("unemployment_rate",c=>{
+   const l=val(c,"labor_force"),u=val(c,"unemployed_count");
+   return l>0&&u>=0?u/l*100:NaN;
+ });
+ derive("tertiary_industry_share",c=>{
+   const e=val(c,"employed_count"),t=val(c,"tertiary_workers");
+   return e>0&&t>=0?t/e*100:NaN;
+ });
+ derive("out_commuting_share",c=>{
+   const e=val(c,"employed_count"),o=val(c,"commuters_out");
+   return e>0&&o>=0?o/e*100:NaN;
+ });
+ derive("taxable_income_per_capita",c=>{
+   const p=val(c,"population"),i=val(c,"taxable_income_million_yen");
+   return p>0&&i>=0?i*1000000/p:NaN;
+ });
+ derive("population_change_rate",c=>{
+   const p=val(c,"population"),old=val(c,"population_2015");
+   return p>0&&old>0?(p-old)/old*100:NaN;
+ });
  result={source:"総務省統計ダッシュボードAPI・元人口JSON",generatedAt:new Date().toISOString(),municipalityCount:cities.length,criteria:FIELDS.map(f=>({key:f.key,name:f.name})),metadata:{populationSource:base.source||"ユーザー提供の人口JSON",report},cities};
  const counts={};FIELDS.forEach(f=>counts[f.key]=cities.filter(c=>Number.isFinite(c.values[f.key])).length);
  $("summary").textContent=`処理完了：${cities.length}地域。項目ごとの取得数を確認してください。`;
