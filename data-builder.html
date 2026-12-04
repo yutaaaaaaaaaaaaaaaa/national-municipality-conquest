@@ -158,25 +158,55 @@ function municipalityCode(v){
  return s;
 }
 
-function getAreaCode(obj){
- const value=obj?.VALUE || {};
- const raw=value["@regionCode"] ??
-           value["@area"] ??
-           value["@region"];
- if(!raw) return "";
+function getIndicatorCandidates(json){
+ const raw =
+  json?.GET_META_INDICATOR_INF?.METADATA_INF
+      ?.CLASS_INF?.CLASS_OBJ;
 
- let code=String(raw).replace(/\D/g,"");
- if(code.length===6) code=code.slice(0,5);
- return code;
+ const objects=Array.isArray(raw)
+  ? raw
+  : raw ? [raw] : [];
+
+ const result=[];
+
+ for(const obj of objects){
+  const code=obj["@code"];
+  const name=obj["@name"];
+
+  const rawClasses=obj.CLASS;
+  const classes=Array.isArray(rawClasses)
+   ? rawClasses
+   : rawClasses ? [rawClasses] : [];
+
+  const municipalAnnual=classes.some(c=>
+   String(c?.cycle?.["@code"])==="3" &&
+   String(c?.RegionalRank?.["@code"])==="4" &&
+   String(c?.IsSeasonal?.["@code"])==="1"
+  );
+
+  if(code && name && municipalAnnual){
+   result.push({
+    code:String(code),
+    name:String(name)
+   });
+  }
+ }
+
+ return result;
+}
+
+function getAreaCode(obj){
+ const raw=obj?.VALUE?.["@regionCode"];
+ if(!raw) return "";
+ return String(raw).replace(/\D/g,"").padStart(5,"0");
 }
 
 function getTime(obj){
- return String(getAttr(obj?.VALUE || {},"time"));
+ return String(obj?.VALUE?.["@time"] || "");
 }
 
 function getNumericValue(obj){
- const value=obj?.VALUE || {};
- const raw=value["$"] ?? value["@value"] ?? value["value"];
+ const raw=obj?.VALUE?.["$"];
 
  if(raw===undefined || raw===null ||
     raw==="" || raw==="-" || raw==="…" || raw==="x"){
