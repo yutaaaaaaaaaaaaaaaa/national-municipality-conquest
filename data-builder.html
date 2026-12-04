@@ -87,23 +87,38 @@ function getAttr(obj,key){
 }
 
 function getIndicatorCandidates(json){
+ const root =
+  json?.GET_META_INDICATOR_INF?.METADATA_INF?.CLASS_INF ||
+  json?.GET_META_INDICATOR_INF?.CLASS_INF ||
+  {};
+
+ const raw=root.CLASS_OBJ || [];
+ const objects=Array.isArray(raw) ? raw : [raw];
  const out=[];
- for(const obj of getClassObjects(json)){
-  const code=getAttr(obj,"code");
-  const name=getAttr(obj,"name");
-  const classes=getClasses(obj);
 
-  const annualMunicipal=classes.some(c=>{
-   const cycle=c?.Cycle;
-   const rank=c?.RegionalRank;
-   return String(getAttr(cycle,"code"))==="3" &&
-          String(getAttr(rank,"code"))==="4";
-  });
+ for(const obj of objects){
+  const code=obj?.["@code"];
+  const name=obj?.["@name"];
 
-  if(code && name && annualMunicipal){
-   out.push({code:String(code),name:String(name)});
+  const annotations=obj?.INDI_ANNOTATIONS?.INDI_ANNOTATION;
+  const list=Array.isArray(annotations)
+   ? annotations
+   : annotations ? [annotations] : [];
+
+  const hasMunicipalAnnual=list.some(a=>
+   String(a?.["@cycle"])==="3" &&
+   String(a?.["@regionalRank"])==="4" &&
+   String(a?.["@isSeasonal"])==="1"
+  );
+
+  if(code && name && hasMunicipalAnnual){
+   out.push({
+    code:String(code),
+    name:String(name)
+   });
   }
  }
+
  return out;
 }
 
