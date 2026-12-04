@@ -142,6 +142,38 @@ $("run").addEventListener("click",async()=>{
   done++;$("bar").style.width=(done/19*100)+"%";
  }
 
+
+ // 計算用の公式基礎値を取得（19項目には直接表示しない補助データ）
+ const AUX_FIELDS=[
+  {key:"total_area_km2",terms:["総面積","総面積（北方地域及び竹島を除く）"],times:["2024CY00","2023CY00"]},
+  {key:"foreign_population",terms:["外国人人口"],times:["2020CY00"]},
+  {key:"working_age_population",terms:["15～64歳人口","15-64歳人口"],times:["2020CY00"]},
+  {key:"elderly_population",terms:["65歳以上人口"],times:["2020CY00"]},
+  {key:"daytime_population",terms:["昼間人口"],times:["2020CY00"]},
+  {key:"labor_force",terms:["労働力人口"],times:["2020CY00"]},
+  {key:"unemployed_count",terms:["完全失業者数"],times:["2020CY00"]},
+  {key:"employed_count",terms:["就業者数"],times:["2020CY00"]},
+  {key:"tertiary_workers",terms:["第三次産業就業者数","第３次産業就業者数"],times:["2020CY00"]},
+  {key:"commuters_out",terms:["他市区町村への通勤者数"],times:["2020CY00"]},
+  {key:"taxable_income_million_yen",terms:["課税対象所得"],times:["2024CY00","2023CY00","2022CY00"]},
+  {key:"population_2015",terms:["総人口"],times:["2015CY00"]}
+ ];
+ for(const a of AUX_FIELDS){
+  if(cities.some(x=>Number.isFinite(Number(x.values?.[a.key])))) continue;
+  try{
+   const ind=await findIndicator({terms:a.terms,times:a.times});
+   if(!ind) continue;
+   let vals=null,used="";
+   for(const time of a.times){try{const v=await fetchAtTime(ind,time);if(Object.keys(v).length){vals=v;used=time;break}}catch(e){}}
+   if(!vals) continue;
+   let matched=0;
+   for(const [raw,value] of Object.entries(vals)){
+    const city=codeMap.get(raw.padStart(5,"0"));
+    if(city){city.values[a.key]=value;matched++}
+   }
+   report.push({key:a.key,status:"計算用基礎値を取得",time:used,matchedRegions:matched,indicatorName:ind.name});
+  }catch(e){report.push({key:a.key,status:"補助データ取得エラー",error:e.message})}
+ }
  // 公式統計から取得済みの基礎値がそろっている場合は、比率・密度を計算する。
  // 既存の4項目やAPIで取得した値は上書きしない。
  const val=(city,key)=>Number(city.values?.[key]);
