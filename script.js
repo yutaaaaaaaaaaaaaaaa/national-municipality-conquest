@@ -652,9 +652,12 @@ $("resetButton").addEventListener("click", () => {
 async function startGame() {
   loadGame();
 
+  // 先に地図を読み込む
+  await loadMap();
+
+  // 統計データは地図とは独立して読み込む
   try {
     await loadCities();
-    await loadMap();
 
     if (!setupComplete && Object.keys(owners).length === 0) {
       autoSetup();
@@ -665,7 +668,11 @@ async function startGame() {
     console.error(error);
 
     $("mapStatus").textContent =
-      "準備できません：" + error.message;
+      "地図は表示できますが、初期配置は準備できません：" +
+      error.message;
+
+    $("actionMessage").textContent =
+      "cities.json に自治体の統計データを登録してください。";
 
     updateScreen();
   }
