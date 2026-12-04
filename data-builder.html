@@ -169,8 +169,13 @@ function getTime(obj){
 
 function getNumericValue(obj){
  const value=obj?.VALUE || {};
- const raw=getAttr(value,"value");
- if(raw==="" || raw==="-" || raw==="…" || raw==="x") return null;
+ const raw=value["$"] ?? value["@value"] ?? value["value"];
+
+ if(raw===undefined || raw===null ||
+    raw==="" || raw==="-" || raw==="…" || raw==="x"){
+  return null;
+ }
+
  const n=Number(String(raw).replace(/,/g,""));
  return Number.isFinite(n) ? n : null;
 }
