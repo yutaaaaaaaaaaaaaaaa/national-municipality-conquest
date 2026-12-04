@@ -1,0 +1,334 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>全国自治体データ生成</title>
+<style>
+body{font-family:sans-serif;margin:18px;background:#f4f6fa;color:#172033}
+h1{font-size:23px}
+button{padding:12px 18px;border:0;border-radius:8px;background:#2457c5;color:white;font-weight:bold;margin:8px 0}
+button:disabled{opacity:.5}
+#status{padding:12px;background:white;border-radius:8px;white-space:pre-wrap}
+table{border-collapse:collapse;width:100%;background:white;margin-top:15px;font-size:13px}
+td,th{border:1px solid #ddd;padding:7px;text-align:left}
+textarea{width:100%;height:300px;margin-top:12px;font-family:monospace;font-size:12px}
+.small{font-size:12px;color:#555}
+</style>
+</head>
+<body>
+<h1>全国市区町村データ生成ツール</h1>
+<p>公式統計ダッシュボードAPIから自治体別の統計値を取得します。</p>
+
+<button id="run">全国データの取得を開始</button>
+<button id="copy" disabled>JSONをコピー</button>
+
+<div id="status">待機中</div>
+<table>
+<thead><tr><th>項目</th><th>取得状況</th><th>系列名</th></tr></thead>
+<tbody id="results"></tbody>
+</table>
+
+<h3>生成された cities.json</h3>
+<textarea id="output" placeholder="取得完了後にJSONが表示されます"></textarea>
+
+<script>
+const API = "https://dashboard.e-stat.go.jp/api/1.0/Json/";
+const GEO_URL =
+"https://raw.githubusercontent.com/smartnews-smri/japan-topography/main/data/municipality/geojson/s0001/N03-21_210101.json";
+
+const indicators = [
+ {key:"population",name:"人口",word:"総人口"},
+ {key:"population_change_rate",name:"人口増減率",word:"人口増減率"},
+ {key:"day_night_ratio",name:"昼夜間人口比率",word:"昼夜間人口比率"},
+ {key:"business_establishments",name:"事業所数",word:"事業所数"},
+ {key:"population_density",name:"人口密度",word:"人口密度"},
+ {key:"average_age",name:"平均年齢",word:"平均年齢"},
+ {key:"unemployment_rate",name:"平均失業率",word:"完全失業率"},
+ {key:"life_expectancy",name:"平均寿命",word:"平均寿命"},
+ {key:"foreign_resident_share",name:"外国人住民割合",word:"外国人住民"},
+ {key:"fiscal_strength_index",name:"財政力指数",word:"財政力指数"},
+ {key:"working_age_share",name:"生産年齢人口比率",word:"生産年齢人口割合"},
+ {key:"elderly_share",name:"65歳以上人口割合",word:"老年人口割合"},
+ {key:"tertiary_industry_share",name:"第三次産業就業者割合",word:"第三次産業就業者"},
+ {key:"manufacturing_shipments",name:"製造品出荷額",word:"製造品出荷額"},
+ {key:"university_students_per_10k",name:"人口1万人あたり大学生数",word:"大学学生数"},
+ {key:"commuting_out_share",name:"他市区町村への通勤・通学者割合",word:"他市区町村への通勤"},
+ {key:"population_2050_index",name:"2050年人口指数",word:"将来推計人口"},
+ {key:"housing_starts_per_1000",name:"人口1000人あたり新設住宅着工数",word:"新設住宅着工"},
+ {key:"taxable_income_per_capita",name:"一人当たり課税対象所得",word:"課税対象所得"}
+];
+
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r,ms));
+
+function setStatus(s){$("status").textContent=s;}
+
+function listify(v){
+ if(!v) return [];
+ return Array.isArray(v) ? v : [v];
+}
+
+function getClassObjects(json){
+ const root =
+  json?.GET_META_INDICATOR_INF?.METADATA_INF?.CLASS_INF ||
+  json?.GET_META_INDICATOR_INF?.METADATA_INF ||
+  {};
+ return listify(root.CLASS_OBJ);
+}
+
+function getClasses(obj){
+ return listify(obj?.CLASS);
+}
+
+function getAttr(obj,key){
+ return obj?.["@" + key] ?? obj?.[key] ?? "";
+}
+
+function getIndicatorCandidates(json){
+ const out=[];
+ for(const obj of getClassObjects(json)){
+  const code=getAttr(obj,"code");
+  const name=getAttr(obj,"name");
+  const classes=getClasses(obj);
+
+  const annualMunicipal=classes.some(c=>{
+   const cycle=c?.Cycle;
+   const rank=c?.RegionalRank;
+   return String(getAttr(cycle,"code"))==="3" &&
+          String(getAttr(rank,"code"))==="4";
+  });
+
+  if(code && name && annualMunicipal){
+   out.push({code:String(code),name:String(name)});
+  }
+ }
+ return out;
+}
+
+async function getJSON(url){
+ const response=await fetch(url);
+ if(!response.ok) throw new Error("HTTP "+response.status);
+ return await response.json();
+}
+
+async function findIndicator(item){
+ const url=API+"getIndicatorInfo?"+new URLSearchParams({
+  Lang:"JP",
+  SearchIndicatorWord:item.word,
+  RegionalRank:"4",
+  Cycle:"3",
+  IsSeasonalAdjustment:"1"
+ });
+ const json=await getJSON(url);
+ const candidates=getIndicatorCandidates(json);
+
+ if(!candidates.length) return null;
+
+ const exact=candidates.find(x=>
+  x.name.includes(item.word) || item.word.includes(x.name)
+ );
+ return exact || candidates[0];
+}
+
+function getValueObjects(json){
+ const root=json?.GET_STATS?.STATISTICAL_DATA?.DATA_INF;
+ return listify(root?.DATA_OBJ);
+}
+
+function municipalityCode(v){
+ let s=String(v??"").replace(/\D/g,"");
+ if(s.length===6) s=s.slice(0,5);
+ return s;
+}
+
+function getAreaCode(obj){
+ const value=obj?.VALUE || {};
+ return municipalityCode(getAttr(value,"area"));
+}
+
+function getTime(obj){
+ return String(getAttr(obj?.VALUE || {},"time"));
+}
+
+function getNumericValue(obj){
+ const value=obj?.VALUE || {};
+ const raw=getAttr(value,"value");
+ if(raw==="" || raw==="-" || raw==="…" || raw==="x") return null;
+ const n=Number(String(raw).replace(/,/g,""));
+ return Number.isFinite(n) ? n : null;
+}
+
+function latestValues(json){
+ const latest=new Map();
+
+ for(const obj of getValueObjects(json)){
+  const code=getAreaCode(obj);
+  const time=getTime(obj);
+  const value=getNumericValue(obj);
+  if(!code || value===null) continue;
+
+  const old=latest.get(code);
+  if(!old || time>old.time){
+   latest.set(code,{time,value});
+  }
+ }
+ return latest;
+}
+
+function getMunicipalities(geo){
+ const map=new Map();
+
+ for(const feature of geo.features || []){
+  const p=feature.properties || {};
+  const code=municipalityCode(p.N03_007);
+  const name=p.N03_004;
+  const prefecture=p.N03_001;
+
+  if(!code || !name || !prefecture) continue;
+
+  if(!map.has(code)){
+   map.set(code,{
+    code,
+    name,
+    prefecture,
+    values:{}
+   });
+  }
+ }
+ return [...map.values()];
+}
+
+function addRow(item,status,series=""){
+ const tr=document.createElement("tr");
+ for(const value of [item.name,status,series]){
+  const td=document.createElement("td");
+  td.textContent=value;
+  tr.appendChild(td);
+ }
+ $("results").appendChild(tr);
+}
+
+async function getIndicatorData(indicator){
+ const url=API+"getData?"+new URLSearchParams({
+  Lang:"JP",
+  IndicatorCode:indicator.code,
+  TimeFrom:"2000CY00",
+  TimeTo:"2025CY00",
+  RegionalRank:"4",
+  Cycle:"3",
+  IsSeasonalAdjustment:"1",
+  MetaGetFlg:"Y",
+  SectionHeaderFlg:"1"
+ });
+ return await getJSON(url);
+}
+
+async function run(){
+ $("run").disabled=true;
+ $("copy").disabled=true;
+ $("results").innerHTML="";
+ $("output").value="";
+
+ try{
+  setStatus("① 全国自治体の地理データを取得中...");
+  const geo=await getJSON(GEO_URL);
+  const cities=getMunicipalities(geo);
+
+  if(!cities.length) throw new Error("自治体一覧を作成できませんでした");
+
+  const cityMap=new Map(cities.map(c=>[c.code,c]));
+  setStatus("自治体数："+cities.length+"。統計系列を検索します。");
+
+  let success=0;
+
+  for(let i=0;i<indicators.length;i++){
+   const item=indicators[i];
+   setStatus(
+    "② 統計データ取得中："+(i+1)+"/"+indicators.length+
+    "\n項目："+item.name+
+    "\n取得済み項目："+success
+   );
+
+   try{
+    const selected=await findIndicator(item);
+
+    if(!selected){
+     addRow(item,"市区町村・年次系列が見つからない");
+     await sleep(150);
+     continue;
+    }
+
+    const data=await getIndicatorData(selected);
+    const values=latestValues(data);
+    let count=0;
+
+    for(const [code,entry] of values){
+     const city=cityMap.get(code);
+     if(!city) continue;
+     city.values[item.key]=entry.value;
+     count++;
+    }
+
+    if(count>0){
+     success++;
+     addRow(item,count+"自治体分取得",selected.name);
+    }else{
+     addRow(item,"該当自治体データなし",selected.name);
+    }
+   }catch(error){
+    addRow(item,"取得エラー："+error.message);
+   }
+
+   await sleep(200);
+  }
+
+  const result={
+   source:"総務省統計ダッシュボードAPI等",
+   generatedAt:new Date().toISOString(),
+   municipalityCount:cities.length,
+   indicatorCount:indicators.length,
+   retrievedIndicatorCount:success,
+   criteria:indicators.map(x=>({
+    key:x.key,
+    name:x.name
+   })),
+   cities
+  };
+
+  $("output").value=JSON.stringify(result,null,2);
+  $("copy").disabled=false;
+
+  setStatus(
+   "③ データ生成完了\n"+
+   "自治体数："+cities.length+"\n"+
+   "取得できた項目："+success+"/19\n"+
+   "取得できなかった項目は空欄のままです。\n"+
+   "JSONをコピーして data/cities.json に保存してください。"
+  );
+
+ }catch(error){
+  setStatus("エラー："+error.message+
+   "\nページを再読み込みして、もう一度実行してください。");
+ }finally{
+  $("run").disabled=false;
+ }
+}
+
+$("run").addEventListener("click",run);
+
+$("copy").addEventListener("click",async()=>{
+ const text=$("output").value;
+ try{
+  await navigator.clipboard.writeText(text);
+  setStatus($("status").textContent+"\nJSONをコピーしました。");
+ }catch(e){
+  $("output").focus();
+  $("output").select();
+  setStatus("テキスト欄を選択しました。コピーしてください。");
+ }
+});
+</script>
+</body>
+</html>
