@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>市区町村19項目データ統合ツール</title>
+<style>
+:root{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#182230;background:#f3f6fa}
+body{margin:0;padding:16px}.wrap{max-width:900px;margin:auto}
+h1{font-size:22px}.panel{background:white;border:1px solid #dce3ec;border-radius:14px;padding:16px;margin:14px 0}
+button{background:#1769d2;color:white;border:0;border-radius:9px;padding:12px 16px;font-size:15px;font-weight:700}
+button:disabled{opacity:.45}input[type=file]{max-width:100%}
+.progress{height:10px;background:#e7edf5;border-radius:8px;overflow:hidden}.bar{height:100%;width:0;background:#1769d2}
+.item{padding:10px 0;border-bottom:1px solid #edf0f4}.status{font-size:13px;color:#596579}
+.good{color:#087a43}.warn{color:#9b6500}.bad{color:#b42318}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#101828;color:#e6edf7;padding:12px;border-radius:8px;font-size:12px}
+small{color:#687386}label{display:block;margin:10px 0}
+</style>
+</head>
+<body><div class="wrap">
+<h1>全国市区町村・19項目データ統合ツール</h1>
+<p>人口JSONを読み込み、統計ダッシュボードAPIの公式指標情報から該当項目を探して、取得可能なデータを統合します。</p>
+<div class="panel">
+<h2>1. 人口データJSONを読み込む</h2>
+<label>先ほど作成した人口JSONを選択：<input id="file" type="file" accept=".json,application/json"></label>
+<div id="fileStatus" class="status">未読込</div>
+</div>
+<div class="panel">
+<h2>2. 公式指標を検索・取得</h2>
+<p class="status">公式API：総務省統計ダッシュボード。市区町村データが存在し、指標名が一致した項目だけを追加します。</p>
+<button id="run" disabled>19項目の検索・統合を開始</button>
+<div class="progress" style="margin-top:14px"><div id="bar" class="bar"></div></div>
+<div id="progressText" class="status">待機中</div>
+<div id="items"></div>
+</div>
+<div class="panel">
+<h2>3. 統合結果</h2>
+<div id="summary" class="status">まだデータはありません。</div>
+<button id="download" disabled>統合JSONをダウンロード</button>
+<button id="copy" disabled style="background:#344054;margin-left:6px">JSONをコピー</button>
+<pre id="preview">ここに結果の概要が表示されます。</pre>
+</div>
+<p><small>注意：取得できない項目は架空の数値で補いません。値がない項目は values に追加されず、取得状況は metadata に記録されます。指標ごとの対象年が異なる場合も、年を記録します。</small></p>
+</div>
+<script>
+const API="https://dashboard.e-stat.go.jp/api/1.0/Json/";
+const FIELDS=[
+ {key:"population",name:"人口",terms:["総人口","総数","人口"],prefer:["総人口"]},
+ {key:"population_change_rate",name:"人口増減率",terms:["人口増減率","人口増減"],prefer:["人口増減率"]},
+ {key:"day_night_ratio",name:"昼夜間人口比率",terms:["昼夜間人口比率","昼夜間人口指数"],prefer:["昼夜間人口比率"]},
+ {key:"business_establishments",name:"事業所数",terms:["事業所数","民営事業所数"],prefer:["事業所数"]},
+ {key:"population_density",name:"人口密度",terms:["人口密度"],prefer:["人口密度"]},
+ {key:"average_age",name:"平均年齢",terms:["平均年齢"],prefer:["平均年齢"]},
+ {key:"unemployment_rate",name:"失業率",terms:["完全失業率","失業率"],prefer:["完全失業率"]},
+ {key:"life_expectancy",name:"平均寿命",terms:["平均寿命","平均寿命（０歳）","平均寿命（0歳）"],prefer:["平均寿命"]},
+ {key:"foreign_resident_share",name:"外国人住民割合",terms:["外国人人口割合","外国人住民割合","外国人割合"],prefer:["外国人住民割合"]},
+ {key:"fiscal_strength_index",name:"財政力指数",terms:["財政力指数"],prefer:["財政力指数"]},
+ {key:"working_age_share",name:"生産年齢人口比率",terms:["生産年齢人口割合","生産年齢人口比率"],prefer:["生産年齢人口割合"]},
+ {key:"elderly_share",name:"65歳以上人口割合",terms:["老年人口割合","65歳以上人口割合","65歳以上人口"],prefer:["老年人口割合"]},
+ {key:"tertiary_industry_share",name:"第三次産業就業者割合",terms:["第三次産業就業者割合","第三次産業就業者比率"],prefer:["第三次産業就業者割合"]},
+ {key:"manufacturing_shipments",name:"製造品出荷額",terms:["製造品出荷額等","製造品出荷額"],prefer:["製造品出荷額等"]},
+ {key:"university_students_per_10k",name:"人口1万人あたり大学生数",terms:["大学学生数","大学在学者数"],prefer:["大学学生数"]},
+ {key:"commuting_out_share",name:"他市町村への通勤・通学者割合",terms:["他市区町村への通勤","他市区町村への通勤・通学"],prefer:["他市区町村への通勤"]},
+ {key:"population_2050_index",name:"2050年人口指数",terms:["2050年人口指数","将来人口指数"],prefer:["2050年人口指数"]},
+ {key:"housing_starts_per_1000",name:"人口1000人あたり新設住宅着工数",terms:["新設住宅着工戸数","新設住宅着工"],prefer:["新設住宅着工戸数"]},
+ {key:"taxable_income_per_capita",name:"一人当たり課税対象所得",terms:["課税対象所得","納税義務者一人当たり課税対象所得"],prefer:["課税対象所得"]}
+];
+let base=null,result=null,metaList=[];
+const $=id=>document.getElementById(id);
+function status(msg){$("progressText").textContent=msg}
+function flatten(x,out=[]){if(!x)return out;if(Array.isArray(x)){x.forEach(v=>flatten(v,out));return out}if(typeof x==="object"){out.push(x);Object.values(x).forEach(v=>{if(v&&typeof v==="object")flatten(v,out)})}return out}
+function pick(obj,keys){for(const k of keys)if(obj[k]!==undefined&&obj[k]!==null)return obj[k];return ""}
+function nameOf(o){return String(pick(o,["$","@name","NAME","name","INDICATOR_NAME","IndicatorName","indicatorName","@indicatorName"]))}
+function codeOf(o){return String(pick(o,["@indicatorCode","@code","INDICATOR_CODE","IndicatorCode","indicatorCode","CODE","code"]))}
+function extractMetadata(json){
+ const all=flatten(json);
+ const seen=new Set(),arr=[];
+ for(const o of all){
+  const code=codeOf(o),name=nameOf(o);
+  if(/^\d{19}$/.test(code)&&name&&!seen.has(code)){seen.add(code);arr.push({code,name,raw:o})}
+ }
+ return arr;
+}
+function normalize(s){return String(s||"").replace(/[（）() 　]/g,"").replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-65248))}
+function chooseIndicator(field){
+ const matches=metaList.filter(m=>field.terms.some(t=>normalize(m.name).includes(normalize(t))));
+ if(!matches.length)return null;
+ matches.sort((a,b)=>{
+  const score=m=>field.prefer.reduce((n,t)=>n+(normalize(m.name)===normalize(t)?100:normalize(m.name).includes(normalize(t))?10:0),0);
+  return score(b)-score(a);
+ });
+ return matches[0];
+}
+async function getJSON(url){
+ const r=await fetch(url);if(!r.ok)throw new Error("HTTP "+r.status);
+ const j=await r.json();
+ if(j.GET_STATS&&j.GET_STATS.RESULT&&j.GET_STATS.RESULT.STATUS!=="0")throw new Error(j.GET_STATS.RESULT.ERROR_MSG||"APIエラー");
+ return j;
+}
+function findDataObjects(j){
+ const root=j?.GET_STATS?.STATISTICAL_DATA?.DATA_INF?.DATA_OBJ;
+ if(!root)return [];
+ return Array.isArray(root)?root:[root];
+}
+function findValue(o){
+ const v=o?.VALUE||o?.value||{};
+ const code=String(v["@regionCode"]||v["@region_code"]||"");
+ const value=Number(v["$"]??v["@value"]??v.value);
+ return {code,value};
+}
+function findClasses(j){
+ const all=flatten(j?.GET_STATS?.STATISTICAL_DATA?.CLASS_INF);
+ const map={};
+ for(const o of all){
+  const c=String(o["@code"]||o.code||"");
+  const n=String(o["$"]||o["@name"]||o.name||"");
+  if(c&&n)map[c]=n;
+ }
+ return map;
+}
+function timeCandidates(meta){
+ const all=flatten(meta.raw);
+ const vals=[];
+ for(const o of all){
+  for(const [k,v] of Object.entries(o)){
+   if(/time|年次|年度/i.test(k)&&typeof v==="string"&&/^\d{4}/.test(v))vals.push(v);
+  }
+ }
+ return [...new Set(vals)].sort().reverse();
+}
+async function fetchIndicator(field,indicator){
+ // 取得可能な最新時点をAPIに問い合わせる。時点指定なしで返る最新値を使用。
+ const url=API+"getData?"+new URLSearchParams({
+  Lang:"JP",IndicatorCode:indicator.code,RegionalRank:"4",Cycle:"3",
+  IsSeasonalAdjustment:"1",MetaGetFlg:"Y",SectionHeaderFlg:"1"
+ });
+ const j=await getJSON(url),objs=findDataObjects(j),map={};
+ for(const o of objs){
+  const x=findValue(o);
+  if(x.code&&Number.isFinite(x.value))map[x.code]=x.value;
+ }
+ return {map,raw:j};
+}
+function addItem(field,msg,cls="status"){
+ const d=document.createElement("div");d.className="item";
+ const b=document.createElement("b");b.textContent=field.name+"（"+field.key+"）";
+ const s=document.createElement("div");s.className=cls;s.textContent=msg;
+ d.append(b,s);$("items").append(d);
+}
+$("file").addEventListener("change",async e=>{
+ const f=e.target.files[0];if(!f)return;
+ try{
+  base=JSON.parse(await f.text());
+  if(!Array.isArray(base.cities))throw new Error("cities 配列がありません");
+  $("fileStatus").textContent=`読込成功：${base.cities.length}地域 / ${base.indicatorName||"人口データ"}`;
+  $("fileStatus").className="status good";$("run").disabled=false;
+ }catch(err){$("fileStatus").textContent="読込失敗："+err.message;$("fileStatus").className="status bad"}
+});
+$("run").addEventListener("click",async()=>{
+ $("run").disabled=true;$("items").innerHTML="";$("bar").style.width="0%";
+ const total=FIELDS.length;let done=0;
+ try{
+  status("公式指標メタ情報を取得中…");
+  const mj=await getJSON(API+"getIndicatorInfo?"+new URLSearchParams({Lang:"JP"}));
+  metaList=extractMetadata(mj);
+  if(!metaList.length)throw new Error("指標情報の形式を読み取れませんでした。API仕様変更の可能性があります。");
+  const cities=base.cities.map(c=>({...c,values:{...(c.values||{})}}));
+  const byCode=new Map(cities.map(c=>[String(c.code).padStart(5,"0"),c]));
+  const report=[];
+  for(const field of FIELDS){
+   if(field.key==="population"&&cities.some(c=>Number.isFinite(c.values.population))){
+    addItem(field,"既存の人口JSONを使用","good");report.push({key:field.key,status:"既存データ",indicatorCode:base.indicatorCode||"",time:base.time||""});
+    done++;$("bar").style.width=(done/total*100)+"%";continue;
+   }
+   const indicator=chooseIndicator(field);
+   if(!indicator){addItem(field,"公式APIの指標名から自動特定できず。未追加","warn");report.push({key:field.key,status:"指標未特定"});done++;$("bar").style.width=(done/total*100)+"%";continue}
+   try{
+    status(`${field.name} を取得中…`);
+    const data=await fetchIndicator(field,indicator);
+    let count=0;
+    for(const [code,value] of Object.entries(data.map)){
+     const c=byCode.get(String(code).padStart(5,"0"));
+     if(c){c.values[field.key]=value;count++}
+    }
+    if(count){addItem(field,`取得成功：${count}地域 / 指標コード ${indicator.code}`,"good");report.push({key:field.key,status:"取得",indicatorCode:indicator.code,indicatorName:indicator.name,matchedRegions:count})}
+    else{addItem(field,`指標候補「${indicator.name}」は見つかったが、市区町村コードが一致せず未追加`,"warn");report.push({key:field.key,status:"地域コード不一致",indicatorCode:indicator.code,indicatorName:indicator.name})}
+   }catch(err){addItem(field,"取得失敗："+err.message,"bad");report.push({key:field.key,status:"取得失敗",error:err.message})}
+   done++;$("bar").style.width=(done/total*100)+"%";
+  }
+  result={source:"総務省統計ダッシュボードAPI等（元人口データの出典を継承）",generatedAt:new Date().toISOString(),municipalityCount:cities.length,criteria:FIELDS.map(f=>({key:f.key,name:f.name})),metadata:{base:base,report},cities};
+  const counts={};FIELDS.forEach(f=>counts[f.key]=cities.filter(c=>Number.isFinite(c.values[f.key])).length);
+  $("summary").textContent=`完了：${cities.length}地域。項目別の取得地域数は下のJSONプレビューで確認できます。`;
+  $("preview").textContent=JSON.stringify({counts,report},null,2);
+  $("download").disabled=false;$("copy").disabled=false;status("完了");
+ }catch(err){status("処理停止："+err.message);$("preview").textContent=err.stack||err.message}
+ $("run").disabled=false;
+});
+$("download").addEventListener("click",()=>{
+ if(!result)return;const blob=new Blob([JSON.stringify(result,null,2)],{type:"application/json"});
+ const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="cities-19items.json";a.click();URL.revokeObjectURL(a.href);
+});
+$("copy").addEventListener("click",async()=>{
+ if(!result)return;
+ try{await navigator.clipboard.writeText(JSON.stringify(result,null,2));$("copy").textContent="コピー済み"}catch(e){$("preview").textContent="コピーできません。ダウンロードボタンを使用してください。"}
+});
+</script></body></html>
