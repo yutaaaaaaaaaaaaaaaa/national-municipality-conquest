@@ -17,7 +17,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#101828;color:#e6edf7
 small{color:#687386}label{display:block;margin:10px 0}
 </style>
 </head>
-<body><div style="position:sticky;top:0;z-index:9999;background:#17365d;color:white;padding:10px 14px;font-weight:bold;text-align:center">BUILD CHECK 2026-12-05 14:20 JST｜指標データ検証・既存値保持版</div><div style="font-size:12px;text-align:center;padding:6px;background:#e8f1ff;color:#174ea6;font-weight:700">データ統合ツール 2026-12-05-build-3（実データ存在確認・既存値保持）</div><div class="wrap">
+<body><div style="position:sticky;top:0;z-index:9999;background:#17365d;color:white;padding:10px 14px;font-weight:bold;text-align:center">BUILD CHECK 2026-12-05 14:35 JST｜同義語対応・定義厳守版</div><div style="font-size:12px;text-align:center;padding:6px;background:#e8f1ff;color:#174ea6;font-weight:700">データ統合ツール 2026-12-05-build-4（同義語対応・定義厳守）</div><div class="wrap">
 <h1>全国市区町村・19項目データ統合ツール</h1>
 <p>人口JSONまたは既存の統合JSONを読み込み、取得済みデータを保持したまま未取得項目を追加します。</p>
 <div class="panel">
@@ -83,13 +83,20 @@ function variantSupports(v,time){
  return !!cycle && rank==="4" && seasonal==="1" && (!from || from<=y) && (!to || to>=y);
 }
 function indicatorMatchesField(f,name){
- const n=String(name||"");
- if(f.key==="population_density") return n.includes("人口密度") && !n.includes("人口集中地区");
- if(f.key==="average_age") return n.includes("平均年齢");
- if(f.key==="life_expectancy") return n.includes("平均寿命");
- if(f.key==="foreign_resident_share") return n.includes("外国人人口割合") || n.includes("外国人住民割合");
- if(f.key==="out_commuting_share") return (n.includes("通勤")||n.includes("通学")) && (n.includes("割合")||n.includes("比率"));
- if(f.key==="taxable_income_per_capita") return n.includes("一人当たり") || n.includes("一人あたり") || n.includes("納税義務者一人当たり");
+ const n=normalize(name);
+ const hasAny=(...words)=>words.some(w=>n.includes(normalize(w)));
+ // 同義語・統計上の表記ゆれは許容する。ただし人数と割合など、単位が異なる指標は混同しない。
+ if(f.key==="population_density") return hasAny("人口密度","人口１平方キロメートル当たり人口","人口一平方キロメートル当たり") && !hasAny("人口集中地区","可住地");
+ if(f.key==="average_age") return hasAny("平均年齢","平均年令");
+ if(f.key==="life_expectancy") return hasAny("平均寿命","平均余命") && !hasAny("0歳","ゼロ歳","男性","女性");
+ if(f.key==="foreign_resident_share") return hasAny("外国人人口割合","外国人住民割合","外国人住民比率","外国人割合","外国人比率") && !hasAny("外国人人口数","外国人住民数");
+ if(f.key==="out_commuting_share") return (hasAny("通勤","通学","流出人口")) && hasAny("割合","比率","率") && !hasAny("人数","実数","者数");
+ if(f.key==="taxable_income_per_capita") return hasAny("一人当たり","一人あたり","１人当たり","納税義務者一人当たり","納税義務者１人当たり");
+ if(f.key==="unemployment_rate") return hasAny("完全失業率","失業率") && !hasAny("完全失業者数","失業者数");
+ if(f.key==="working_age_share") return hasAny("生産年齢人口割合","生産年齢人口比率","生産年齢人口構成比");
+ if(f.key==="elderly_share") return hasAny("老年人口割合","65歳以上人口割合","65歳以上人口比率","高齢化率");
+ if(f.key==="tertiary_industry_share") return hasAny("第三次産業就業者割合","第3次産業就業者割合","第三次産業就業者比率","第3次産業就業者比率");
+ if(f.key==="population_change_rate") return hasAny("人口増減率","人口増加率","人口減少率","人口増減数","人口増加数","人口減少数");
  return true;
 }
 async function findIndicator(f){
