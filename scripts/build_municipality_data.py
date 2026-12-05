@@ -74,10 +74,13 @@ def matches(key, name):
       "university_students": ("大学在学者数", "大学学生数", "大学生数"),
     }
     if key == "business_establishments":
-        return "事業所数(民営)" in n and not any(x in n for x in ("従業者", "人口当たり", "密度"))
+        return "事業所数(民営)" in n and "～2016年" not in n and not any(x in n for x in ("従業者", "人口当たり", "密度"))
     if key == "fiscal_strength_index": return "財政力指数" in n
     if key == "manufacturing_shipments": return "製造品出荷額" in n
-    if key == "average_age": return any(x in n for x in rules[key])
+    if key == "average_age": return any(x in n for x in rules[key]) and not any(x in n for x in ("男性", "女性", "年齢中央値"))
+    if key == "working_age_share": return any(x in n for x in ("生産年齢人口割合", "生産年齢人口比率", "15～64歳人口割合", "15～64歳人口比率"))
+    if key == "elderly_share": return any(x in n for x in ("65歳以上人口割合", "65歳以上人口比率", "老年人口割合", "高齢化率"))
+    if key == "tertiary_share_direct": return any(x in n for x in ("第三次産業就業者割合", "第三次産業就業者比率", "第3次産業就業者割合", "第3次産業就業者比率"))
     if key == "life_expectancy": return "平均寿命" in n or "市区町村別生命表" in n
     if key == "housing_starts": return ("新設住宅着工" in n and "総戸数" in n and "季調" not in n and "前年" not in n and "前月" not in n)
     if key == "university_students": return any(x in n for x in rules[key])
@@ -105,7 +108,7 @@ def find_data(key, terms, years, preferred_cycle=None):
             print(f"  metadata error {term}: {e}")
             continue
         candidates = classes(meta)
-        if key in ("business_establishments", "working_age_population", "elderly_population", "tertiary_workers", "housing_starts", "university_students", "average_age"):
+        if key in ("business_establishments", "working_age_population", "elderly_population", "tertiary_workers", "tertiary_share_direct", "working_age_share", "elderly_share", "housing_starts", "university_students", "average_age"):
             print(f"  candidates {key}/{term}: " + " | ".join(str(x.get("@name", "")) for x in candidates[:35]))
         for c in candidates:
             code = c.get("@code")
@@ -169,8 +172,11 @@ put_direct("fiscal_strength_index", ["財政力指数"], [2024,2023,2022,2021,20
 put_direct("manufacturing_shipments", ["製造品出荷額等"], [2023,2022,2021,2020], "百万円")
 put_direct("average_age", ["平均年齢"], [2020,2015], "歳")
 put_direct("life_expectancy", ["平均寿命"], [2020,2015], "年")
-put_direct("housing_starts", ["新設住宅着工戸数"], [2024,2023,2022,2021,2020], "戸")
+put_direct("housing_starts", ["新設住宅着工戸数"], [2019], "戸")
 put_direct("university_students", ["大学在学者数","大学学生数","大学生数"], [2023,2022,2021,2020], "人")
+put_direct("working_age_share", ["生産年齢人口割合","生産年齢人口比率","15～64歳人口割合"], [2020,2015], "%")
+put_direct("elderly_share", ["65歳以上人口割合","65歳以上人口比率","老年人口割合","高齢化率"], [2020,2015], "%")
+put_direct("tertiary_industry_share", ["第三次産業就業者割合","第三次産業就業者比率","第3次産業就業者割合"], [2020,2015], "%")
 
 AUX = [
  ("total_area",["総面積"],[2024,2023,2020]),
