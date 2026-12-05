@@ -74,13 +74,12 @@ def matches(key, name):
       "university_students": ("大学在学者数", "大学学生数", "大学生数"),
     }
     if key == "business_establishments":
-        return (("民営事業所数" in n or "全産業事業所数" in n or "事業所数（総数）" in n or "事業所数(総数)" in n)
-                and not any(x in n for x in ("製造業", "卸売", "小売", "建設業", "産業大分類", "産業中分類", "従業者", "密度", "人口当たり")))
+        return "事業所数(民営)" in n and not any(x in n for x in ("従業者", "人口当たり", "密度"))
     if key == "fiscal_strength_index": return "財政力指数" in n
     if key == "manufacturing_shipments": return "製造品出荷額" in n
     if key == "average_age": return any(x in n for x in rules[key])
     if key == "life_expectancy": return "平均寿命" in n or "市区町村別生命表" in n
-    if key == "housing_starts": return ("新設住宅着工" in n and "戸数" in n and any(x in n for x in ("総数", "総戸数", "総計")) and not any(x in n for x in ("持家", "貸家", "給与住宅", "分譲住宅")))
+    if key == "housing_starts": return ("新設住宅着工" in n and "総戸数" in n and "季調" not in n and "前年" not in n and "前月" not in n)
     if key == "university_students": return any(x in n for x in rules[key])
     if key == "total_area": return "総面積" in n and not any(x in n for x in ("可住地", "森林"))
     if key == "foreign_population": return "外国人人口" in n and not any(x in n for x in ("割合", "比率"))
@@ -112,6 +111,9 @@ def find_data(key, terms, years, preferred_cycle=None):
             code = c.get("@code")
             name = c.get("@name", "")
             if not code or not matches(key, name): continue
+            if key in ("housing_starts", "university_students", "business_establishments"):
+                vv_debug = variants(c)
+                print("  matched metadata", key, name, code, "variants", [(v.get("@fromDate"), v.get("@toDate"), v.get("RegionalRank",{}).get("@code"), v.get("cycle",{}).get("@code")) for v in vv_debug[:8]])
             for year in years:
                 vv = [v for v in variants(c) if valid_variant(v, year)]
                 vv.sort(key=lambda v: 0 if str(v.get("cycle",{}).get("@code")) == (preferred_cycle or ("4" if "FY" in str(year) else "3")) else 1)
@@ -135,8 +137,9 @@ def put_direct(key, terms, years, unit):
     for code, value in found["values"].items():
         city = BY_CODE.get(code)
         if city:
-            city["values"][key] = value
-            city.setdefault("sources", {})[key] = {"source":"総務省統計ダッシュボードAPI","indicator":found["name"],"indicator_code":found["code"],"year":found["year"],"unit":unit}
+            scale = 100 if key == "manufacturing_shipments" else 1
+            city["values"][key] = value * scale
+            city.setdefault("sources", {})[key] = {"source":"総務省統計ダッシュボードAPI","indicator":found["name"],"indicator_code":found["code"],"year":found["year"],"unit":unit,"raw_unit":("百万円" if key == "manufacturing_shipments" else unit),"conversion":("百万円から万円へ×100" if key == "manufacturing_shipments" else "なし")}
             count += 1
     print(f"  saved {key}: {count}/{len(CITIES)}")
 
@@ -216,6 +219,7 @@ fill("tertiary_industry_share", lambda v: num(v,"tertiary_workers")/num(v,"emplo
 fill("university_students_per_10k", lambda v: num(v,"university_students")/num(v,"population")*10000 if num(v,"university_students") is not None and num(v,"population") else None, "人/1万人", "大学在学者数÷総人口×10000")
 fill("population_index_2050", lambda v: num(v,"future_population_2050")/num(v,"population")*100 if num(v,"future_population_2050") is not None and num(v,"population") else None, "指数(2020=100)", "2050年将来推計人口÷2020年人口×100")
 fill("taxable_income_per_capita", lambda v: num(v,"taxable_income_total")/num(v,"taxpayer_count") if num(v,"taxable_income_total") is not None and num(v,"taxpayer_count") else None, "千円", "課税対象所得（千円）÷納税義務者数")
+fill("housing_starts_per_1k", lambda v: num(v,"housing_starts")/num(v,"population")*1000 if num(v,"housing_starts") is not None and num(v,"population") else None, "戸/1000人", "新設住宅着工総戸数÷人口×1000")
 
 # Keep the original 19-item game schema, and expose auxiliary fields only for audit.
 CRITERIA = json.loads((DATA/"criteria.json").read_text(encoding="utf-8"))["criteria"]
