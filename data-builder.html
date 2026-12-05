@@ -91,13 +91,7 @@ async function findIndicator(f){
   for(const c of classes){
    const code=c["@code"],name=c["@name"]||"";
    if(!/^\d{19}$/.test(code||""))continue;
-   const annotations=Array.isArray(c.annotations)?c.annotations:(c.annotations?[c.annotations]:[]);
-   const hasMunicipalAnnualRaw=annotations.some(a=>
-     String(a?.["@regionalRank"]||"")=="4" &&
-     ["3","4"].includes(String(a?.["@cycle"]||"")) &&
-     String(a?.["@isSeasonal"]||"")=="1"
-   );
-   if(!hasMunicipalAnnualRaw)continue;
+   // 注記の有無だけでは除外しない。市区町村・年次・原数値は CLASS で判定する。
    const variants=Array.isArray(c.CLASS)?c.CLASS:(c.CLASS?[c.CLASS]:[]);
    for(const time of f.times){
     const variant=variants.find(v=>variantSupports(v,time));
@@ -128,11 +122,14 @@ $("run").addEventListener("click",async()=>{
    setProgress(f.name+" の公式指標を検索中…");
    const ind=await findIndicator(f);
    if(!ind){addItem(f,"指定した検索語・対象年で市区町村・年次データを確認できませんでした","warn");report.push({key:f.key,status:"指標未特定"});done++;$("bar").style.width=(done/19*100)+"%";continue}
-   let vals=null,usedTime="";
+   let vals=null,usedTime="",lastApiError="";
    for(const time of f.times){
-    try{const v=await fetchAtTime(ind,time);if(Object.keys(v).length){vals=v;usedTime=time;break}}catch(err){/* 次の候補年を試す */}
+    try{const v=await fetchAtTime(ind,time);if(Object.keys(v).length){vals=v;usedTime=time;break}}
+    catch(err){lastApiError=err.message||String(err)}
    }
-   if(!vals){addItem(f,"指標「"+ind.name+"」は見つかりましたが、候補年の値がありません（対象年・地域区分を確認）","warn");report.push({key:f.key,status:"値なし",indicatorCode:ind.code,indicatorName:ind.name});}
+   if(!vals){const detail=lastApiError?(" API応答: "+lastApiError):"";
+    addItem(f,"指標「"+ind.name+"」は見つかりましたが、候補年の値がありません。"+detail,"warn");
+    report.push({key:f.key,status:"値なし",indicatorCode:ind.code,indicatorName:ind.name,apiError:lastApiError||undefined});}
    else{
     let count=0;for(const [raw,value] of Object.entries(vals)){const c=codeMap.get(raw.padStart(5,"0"));if(c){c.values[f.key]=value;count++}}
     addItem(f,`取得：${count}地域 / ${usedTime} / ${ind.name}`,"good");
@@ -226,7 +223,7 @@ $("run").addEventListener("click",async()=>{
    const p=val(c,"population"),old=val(c,"population_2015");
    return p>0&&old>0?(p-old)/old*100:NaN;
  });
- result={source:"総務省統計ダッシュボードAPI・元人口JSON",generatedAt:new Date().toISOString(),municipalityCount:cities.length,criteria:FIELDS.map(f=>({key:f.key,name:f.name})),metadata:{populationSource:base.source||"ユーザー提供の人口JSON",report},cities};
+ result={source:"総務省統計ダッシュボードAPI・元人口JSON",generatedAt:new Date().toISOString(),municipalityCount:cities.length,criteria:FIELDS.map(f=>({id:f.key,key:f.key,name:f.name})),metadata:{populationSource:base.source||"ユーザー提供の人口JSON",report},cities};
  const counts={};FIELDS.forEach(f=>counts[f.key]=cities.filter(c=>Number.isFinite(c.values[f.key])).length);
  $("summary").textContent=`処理完了：${cities.length}地域。項目ごとの取得数を確認してください。`;
  $("preview").textContent=JSON.stringify({counts,report},null,2);
