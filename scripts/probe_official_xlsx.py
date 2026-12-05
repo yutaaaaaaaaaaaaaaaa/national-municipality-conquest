@@ -7,6 +7,7 @@ FILES = {
     "E_education": "000040463588",
     "F_labor": "000040463589",
     "census_average_age_2020": "000032142408",
+    "census_commuting_flow_2020": "000032214145",
 }
 for label, stat_id in FILES.items():
     url = f"https://www.e-stat.go.jp/stat-search/file-download?statInfId={stat_id}&fileKind=0"
@@ -23,11 +24,12 @@ for label, stat_id in FILES.items():
                 print("SHEET",ws.title,"size",ws.max_row,ws.max_column)
                 for ri,row in enumerate(ws.iter_rows(min_row=1,max_row=min(ws.max_row,12),values_only=True),1):
                     print("ROW",ri," | ".join("" if x is None else str(x) for x in row))
-                for ri,row in enumerate(ws.iter_rows(values_only=True),1):
-                    line=" | ".join("" if x is None else str(x) for x in row)
-                    if "東広島市" in line or "34212" in line:
-                        print("EAST_HIROSHIMA_ROW",ws.title,ri,line[:1200])
-                        break
+                if label != "census_commuting_flow_2020":
+                    for ri,row in enumerate(ws.iter_rows(values_only=True),1):
+                        line=" | ".join("" if x is None else str(x) for x in row)
+                        if "東広島市" in line or "34212" in line:
+                            print("EAST_HIROSHIMA_ROW",ws.title,ri,line[:1200])
+                            break
             book.close()
         else:
             book=xlrd.open_workbook(file_contents=body)
