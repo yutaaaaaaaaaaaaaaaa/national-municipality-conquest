@@ -79,9 +79,8 @@ function variantSupports(v,time){
  const cycle=String(v?.cycle?.["@code"]||"");
  const rank=String(v?.RegionalRank?.["@code"]||"");
  const seasonal=String(v?.IsSeasonal?.["@code"]||"");
- return rank==="4" && seasonal==="1" && (cycle==="3" || cycle==="4") &&
-   (!from || from<=y) && (!to || to>=y) &&
-   (String(time).includes("FY") ? cycle==="4" : cycle==="3");
+ // 市区町村(04)・原数値(01)を必須にし、国勢調査などの非年次系列も候補に含める。
+ return !!cycle && rank==="4" && seasonal==="1" && (!from || from<=y) && (!to || to>=y);
 }
 async function findIndicator(f){
  for(const term of f.terms){
@@ -94,8 +93,16 @@ async function findIndicator(f){
    // 注記の有無だけでは除外しない。市区町村・年次・原数値は CLASS で判定する。
    const variants=Array.isArray(c.CLASS)?c.CLASS:(c.CLASS?[c.CLASS]:[]);
    for(const time of f.times){
-    const variant=variants.find(v=>variantSupports(v,time));
-    if(variant)return {code,name,variant,cycle:String(variant.cycle["@code"]),timeHint:time};
+    const candidates=variants.filter(v=>variantSupports(v,time));
+    if(candidates.length){
+     const wanted=String(time).includes("FY")?"4":"3";
+     candidates.sort((a,b)=>{
+      const ac=String(a?.cycle?.["@code"]||""),bc=String(b?.cycle?.["@code"]||"");
+      return (ac===wanted?0:1)-(bc===wanted?0:1);
+     });
+     const variant=candidates[0];
+     return {code,name,variant,cycle:String(variant.cycle["@code"]),timeHint:time};
+    }
    }
   }
  }
