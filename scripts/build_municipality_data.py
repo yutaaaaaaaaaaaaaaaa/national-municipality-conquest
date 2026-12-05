@@ -286,7 +286,9 @@ def import_commuting_school_share():
         with urllib.request.urlopen(req, timeout=120) as res:
             body = res.read()
         wb = load_workbook(BytesIO(body), read_only=True, data_only=True)
-        ws = wb["e03-00-01"]
+        print("  commuting workbook sheets:", wb.sheetnames)
+        ws = wb.worksheets[0]
+        print("  commuting workbook title:", ws.cell(2, 1).value)
         by_pref_name = {}
         for city in CITIES:
             pref = str(city.get("prefectureCode", city.get("prefecture", ""))).zfill(2)
@@ -337,7 +339,7 @@ def import_commuting_school_share():
         print("  commuting/school import error:", repr(e))
 
 def import_average_age_2020():
-    """Import mean age directly from the official 2020 Population Census table 2-5."""
+    """Aggregate exact mean age to current 2020 municipalities using the official 2000-boundary subareas."""
     from io import BytesIO
     from openpyxl import load_workbook
     url = "https://www.e-stat.go.jp/stat-search/file-download?statInfId=000032142408&fileKind=0"
@@ -351,35 +353,37 @@ def import_average_age_2020():
         col_avg = next(i for i, v in enumerate(header) if str(v).strip() == "平均年齢")
         id_header = next(ws.iter_rows(min_row=12, max_row=12, values_only=True))
         col_code = next(i for i, v in enumerate(id_header) if str(v).strip() == "2020年_地域コード")
-        saved_codes = set()
+        groups = {}
         for row in ws.iter_rows(min_row=13, values_only=True):
             if str(row[0]).strip() != "0_国籍総数" or str(row[1]).strip() != "0_総数":
                 continue
+            if str(row[2]).strip() != "2": continue
             raw_code = str(row[col_code]).strip()
-            # The current 2020 municipality row has no historical 2000-region name in column 6.
-            old_region_name = row[5]
-            if not raw_code.isdigit() or (old_region_name is not None and str(old_region_name).strip()) or str(row[2]).strip() != "2":
-                continue
+            if not raw_code.isdigit(): continue
             code = raw_code.zfill(5)
-            if code in saved_codes: continue
-            city = BY_CODE.get(code)
-            if not city: continue
+            if code not in BY_CODE: continue
             try:
+                total_pop = float(row[9])
+                unknown_age = float(row[111] or 0)
+                known_pop = total_pop - unknown_age
                 age = float(row[col_avg])
-                if age <= 0: continue
-                city["values"]["average_age"] = round(age, 5)
-                city.setdefault("sources", {})["average_age"] = {
-                    "source":"総務省統計局・令和2年国勢調査 人口等基本集計 表2-5",
-                    "year":2020,
-                    "indicator":"平均年齢（国籍総数・男女総数）",
-                    "note":"年齢不詳を除いて算出。2020年市区町村境域の行のみ採用"
-                }
-                saved_codes.add(code)
-            except (TypeError, ValueError):
+                if known_pop <= 0 or age <= 0: continue
+                group = groups.setdefault(code, [0.0, 0.0])
+                group[0] += age * known_pop
+                group[1] += known_pop
+            except (TypeError, ValueError, IndexError):
                 pass
-        saved = len(saved_codes)
+        for code, (weighted_sum, known_pop) in groups.items():
+            city = BY_CODE[code]
+            city["values"]["average_age"] = round(weighted_sum / known_pop, 5)
+            city.setdefault("sources", {})["average_age"] = {
+                "source":"総務省統計局・令和2年国勢調査 人口等基本集計 表2-5",
+                "year":2020,
+                "indicator":"平均年齢（国籍総数・男女総数）",
+                "note":"旧2000年市区町村別の平均年齢を年齢不詳を除く人口で加重平均し、2020年市区町村境域に再集計"
+            }
         wb.close()
-        print(f"  imported average_age: {saved}/{len(CITIES)}")
+        print(f"  imported average_age: {len(groups)}/{len(CITIES)}")
     except Exception as e:
         print("  census average-age import error:", repr(e))
 
