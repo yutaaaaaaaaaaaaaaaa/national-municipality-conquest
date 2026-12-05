@@ -24,7 +24,11 @@ for label, stat_id in FILES.items():
                 print("SHEET",ws.title,"size",ws.max_row,ws.max_column)
                 for ri,row in enumerate(ws.iter_rows(min_row=1,max_row=min(ws.max_row,12),values_only=True),1):
                     print("ROW",ri," | ".join("" if x is None else str(x) for x in row))
-                if label != "census_commuting_flow_2020":
+                if label == "census_commuting_flow_2020":
+                    for ri,row in enumerate(ws.iter_rows(min_row=11,values_only=True),11):
+                        if str(row[1]).strip() == "34212":
+                            print("FLOW_EAST_HIROSHIMA",ri," | ".join("" if x is None else str(x) for x in row))
+                else:
                     for ri,row in enumerate(ws.iter_rows(values_only=True),1):
                         line=" | ".join("" if x is None else str(x) for x in row)
                         if "東広島市" in line or "34212" in line:
