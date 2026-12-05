@@ -65,10 +65,10 @@ const FIELDS=[
 {key:"housing_starts_per_1k",name:"人口1000人あたり新設住宅着工数",terms:["新設住宅着工戸数"],times:["2024CY00","2023CY00","2022CY00","2021CY00","2020CY00"]},
 {key:"taxable_income_per_capita",name:"一人当たり課税対象所得",terms:["納税義務者一人当たり課税対象所得","一人当たり課税対象所得","納税義務者一人当たり課税所得"],times:["2023CY00","2022CY00","2021CY00","2020CY00"]}
 ];
-let base=null,result=null;
+let base=null,result=null;const itemNodes=new Map();
 const $=id=>document.getElementById(id);
 function setProgress(t){$("progressText").textContent=t}
-function addItem(f,msg,cls="status"){const d=document.createElement("div");d.className="item";const b=document.createElement("b");b.textContent=f.name+"（"+f.key+"）";const s=document.createElement("div");s.className=cls;s.textContent=msg;d.append(b,s);$("items").append(d)}
+function addItem(f,msg,cls="status"){const d=document.createElement("div");d.className="item";d.dataset.key=f.key;itemNodes.set(f.key,d);const b=document.createElement("b");b.textContent=f.name+"（"+f.key+"）";const s=document.createElement("div");s.className=cls;s.textContent=msg;d.append(b,s);$("items").append(d)}
 async function getJSON(url){const r=await fetch(url);const txt=await r.text();let j;try{j=JSON.parse(txt)}catch{throw Error("JSON応答ではありません（HTTP "+r.status+"）")}if(!r.ok)throw Error("HTTP "+r.status);return j}
 function resultError(j){return j?.GET_META_INDICATOR_INF?.RESULT?.errorMsg||j?.GET_STATS?.RESULT?.ERROR_MSG||j?.GET_STATS?.RESULT?.errorMsg||j?.GET_META_INDICATOR_INF?.RESULT?.ERROR_MSG||""}
 function normalize(s){return String(s||"").replace(/[（）() 　]/g,"").replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-65248))}
@@ -88,7 +88,7 @@ function indicatorMatchesField(f,name){
  // 同義語・統計上の表記ゆれは許容する。ただし人数と割合など、単位が異なる指標は混同しない。
  if(f.key==="population_density") return hasAny("人口密度","人口１平方キロメートル当たり人口","人口一平方キロメートル当たり") && !hasAny("人口集中地区","可住地");
  if(f.key==="average_age") return hasAny("平均年齢","平均年令");
- if(f.key==="life_expectancy") return hasAny("平均寿命","平均余命") && !hasAny("0歳","ゼロ歳","男性","女性");
+ if(f.key==="life_expectancy") return hasAny("平均寿命","平均余命") && !hasAny("男性","女性");
  if(f.key==="foreign_resident_share") return hasAny("外国人人口割合","外国人住民割合","外国人住民比率","外国人割合","外国人比率") && !hasAny("外国人人口数","外国人住民数");
  if(f.key==="out_commuting_share") return (hasAny("通勤","通学","流出人口")) && hasAny("割合","比率","率") && !hasAny("人数","実数","者数");
  if(f.key==="taxable_income_per_capita") return hasAny("一人当たり","一人あたり","１人当たり","納税義務者一人当たり","納税義務者１人当たり");
@@ -96,7 +96,7 @@ function indicatorMatchesField(f,name){
  if(f.key==="working_age_share") return hasAny("生産年齢人口割合","生産年齢人口比率","生産年齢人口構成比");
  if(f.key==="elderly_share") return hasAny("老年人口割合","65歳以上人口割合","65歳以上人口比率","高齢化率");
  if(f.key==="tertiary_industry_share") return hasAny("第三次産業就業者割合","第3次産業就業者割合","第三次産業就業者比率","第3次産業就業者比率");
- if(f.key==="population_change_rate") return hasAny("人口増減率","人口増加率","人口減少率","人口増減数","人口増加数","人口減少数");
+ if(f.key==="population_change_rate") return hasAny("人口増減率","人口増加率","人口減少率") && !hasAny("数","人数");
  return true;
 }
 async function findIndicator(f){
@@ -260,47 +260,55 @@ $("run").addEventListener("click",async()=>{
      if(Number.isFinite(x)){city.values[target]=x;n++}
    }
    if(n) report.push({key:target,status:"公式基礎値から算出",derivedRegions:n});
+   return n;
  };
- derive("population_density",c=>{
+ const derivedCounts={};
+ derivedCounts.population_density=derive("population_density",c=>{
    const p=val(c,"population"),a=val(c,"total_area_km2");
    return p>0&&a>0?p/a:NaN;
  });
- derive("foreign_resident_share",c=>{
+ derivedCounts.foreign_resident_share=derive("foreign_resident_share",c=>{
    const p=val(c,"population"),f=val(c,"foreign_population");
    return p>0&&f>=0?f/p*100:NaN;
  });
- derive("working_age_share",c=>{
+ derivedCounts.working_age_share=derive("working_age_share",c=>{
    const p=val(c,"population"),w=val(c,"working_age_population");
    return p>0&&w>=0?w/p*100:NaN;
  });
- derive("elderly_share",c=>{
+ derivedCounts.elderly_share=derive("elderly_share",c=>{
    const p=val(c,"population"),e=val(c,"elderly_population");
    return p>0&&e>=0?e/p*100:NaN;
  });
- derive("day_night_ratio",c=>{
+ derivedCounts.day_night_ratio=derive("day_night_ratio",c=>{
    const p=val(c,"population"),d=val(c,"daytime_population");
    return p>0&&d>=0?d/p*100:NaN;
  });
- derive("unemployment_rate",c=>{
+ derivedCounts.unemployment_rate=derive("unemployment_rate",c=>{
    const l=val(c,"labor_force"),u=val(c,"unemployed_count");
    return l>0&&u>=0?u/l*100:NaN;
  });
- derive("tertiary_industry_share",c=>{
+ derivedCounts.tertiary_industry_share=derive("tertiary_industry_share",c=>{
    const e=val(c,"employed_count"),t=val(c,"tertiary_workers");
    return e>0&&t>=0?t/e*100:NaN;
  });
- derive("out_commuting_share",c=>{
+ derivedCounts.out_commuting_share=derive("out_commuting_share",c=>{
    const e=val(c,"employed_count"),o=val(c,"commuters_out");
    return e>0&&o>=0?o/e*100:NaN;
  });
- derive("taxable_income_per_capita",c=>{
+ derivedCounts.taxable_income_per_capita=derive("taxable_income_per_capita",c=>{
    const n=val(c,"taxpayer_count"),i=val(c,"taxable_income_million_yen");
    return n>0&&i>=0?i*1000000/n:NaN;
  });
- derive("population_change_rate",c=>{
+ derivedCounts.population_change_rate=derive("population_change_rate",c=>{
    const p=val(c,"population"),old=val(c,"population_2015");
    return p>0&&old>0?(p-old)/old*100:NaN;
  });
+ for(const [key,count] of Object.entries(derivedCounts)){
+  if(count>0 && itemNodes.has(key)){
+   const node=itemNodes.get(key);const status=node.querySelector("div");
+   if(status){status.textContent=`公式基礎値から算出：${count}地域（APIの直接指標ではなく、取得済み公式統計から計算）`;status.className="good";}
+  }
+ }
  const auxNames={total_area_km2:"総面積",foreign_population:"外国人人口",working_age_population:"15～64歳人口",elderly_population:"65歳以上人口",daytime_population:"昼間人口",labor_force:"労働力人口",unemployed_count:"完全失業者数",employed_count:"就業者数",tertiary_workers:"第三次産業就業者数",commuters_out:"他市区町村への通勤者数",taxable_income_million_yen:"課税対象所得総額",taxpayer_count:"納税義務者数",population_2015:"2015年人口"};
  for(const a of AUX_FIELDS){addItem({name:"補助："+(auxNames[a.key]||a.key),key:a.key},auxResults[a.key]||"未取得",auxResults[a.key]?.startsWith("取得：")?"good":"warn");}
  result={source:"総務省統計ダッシュボードAPI・元人口JSON",generatedAt:new Date().toISOString(),municipalityCount:cities.length,criteria:FIELDS.map(f=>({id:f.key,key:f.key,name:f.name})),metadata:{populationSource:base.source||"ユーザー提供の人口JSON",report},cities};
