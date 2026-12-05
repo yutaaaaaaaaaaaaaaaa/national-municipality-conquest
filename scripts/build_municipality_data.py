@@ -1,0 +1,229 @@
+#!/usr/bin/env python3
+"""Build official municipality statistics from the Statistics Dashboard API."""
+import json, time, urllib.parse, urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+DATA = ROOT / "data"
+API = "https://dashboard.e-stat.go.jp/api/1.0/Json/"
+BASE = json.loads((DATA / "population.json").read_text(encoding="utf-8"))
+CITIES = BASE["cities"]
+BY_CODE = {str(c["code"]).zfill(5): c for c in CITIES}
+for c in CITIES:
+    c.setdefault("values", {})
+    c.setdefault("sources", {})
+
+def api(path, params):
+    url = API + path + "?" + urllib.parse.urlencode(params)
+    req = urllib.request.Request(url, headers={"User-Agent": "municipality-statistics-builder/1.0"})
+    with urllib.request.urlopen(req, timeout=45) as res:
+        obj = json.loads(res.read().decode("utf-8"))
+    time.sleep(0.12)
+    return obj
+
+def classes(obj):
+    v = obj.get("GET_META_INDICATOR_INF", {}).get("METADATA_INF", {}).get("CLASS_INF", {}).get("CLASS_OBJ", [])
+    return v if isinstance(v, list) else [v] if v else []
+
+def variants(c):
+    v = c.get("CLASS", [])
+    return v if isinstance(v, list) else [v] if v else []
+
+def norm(s):
+    return str(s or "").replace(" ", "").replace("　", "").replace("（", "(").replace("）", ")").replace("％", "%")
+
+def valid_variant(v, year):
+    rank = str(v.get("RegionalRank", {}).get("@code", ""))
+    cycle = str(v.get("cycle", {}).get("@code", ""))
+    seasonal = str(v.get("IsSeasonal", {}).get("@code", "1"))
+    fr = str(v.get("@fromDate", ""))[:4]
+    to = str(v.get("@toDate", ""))[:4]
+    return rank == "4" and cycle in ("3", "4") and seasonal == "1" and (not fr or int(fr) <= year) and (not to or int(to) >= year)
+
+def get_values(code, year, cycle):
+    obj = api("getData", {"Lang":"JP","IndicatorCode":code,"Time":f"{year}{'FY' if cycle=='4' else 'CY'}00",
+                          "RegionalRank":"4","Cycle":cycle,"IsSeasonalAdjustment":"1",
+                          "MetaGetFlg":"Y","SectionHeaderFlg":"1"})
+    root = obj.get("GET_STATS", {})
+    status = str(root.get("RESULT", {}).get("status", "0"))
+    if status not in ("0", ""):
+        return {}
+    data = root.get("STATISTICAL_DATA", {}).get("DATA_INF", {}).get("DATA_OBJ", [])
+    if isinstance(data, dict): data = [data]
+    out = {}
+    for row in data:
+        val = row.get("VALUE", {})
+        region = str(val.get("@regionCode", "")).zfill(5)
+        raw = val.get("$")
+        try:
+            n = float(str(raw).replace(",", ""))
+            if region and n == n: out[region] = n
+        except (TypeError, ValueError):
+            pass
+    return out
+
+def matches(key, name):
+    n = norm(name)
+    rules = {
+      "business_establishments": ("事業所数", "民営事業所数", "事業所"),
+      "fiscal_strength_index": ("財政力指数",),
+      "manufacturing_shipments": ("製造品出荷額等", "製造品出荷額"),
+      "average_age": ("平均年齢", "平均年令"),
+      "life_expectancy": ("平均寿命", "市区町村別生命表"),
+      "housing_starts": ("新設住宅着工戸数", "新設住宅着工"),
+      "university_students": ("大学在学者数", "大学学生数", "大学生数"),
+    }
+    if key == "business_establishments":
+        return ("事業所" in n and ("数" in n or "民営" in n)) and not any(x in n for x in ("従業者", "密度"))
+    if key == "fiscal_strength_index": return "財政力指数" in n
+    if key == "manufacturing_shipments": return "製造品出荷額" in n
+    if key == "average_age": return any(x in n for x in rules[key])
+    if key == "life_expectancy": return "平均寿命" in n or "市区町村別生命表" in n
+    if key == "housing_starts": return "新設住宅着工" in n and "戸数" in n
+    if key == "university_students": return any(x in n for x in rules[key])
+    if key == "total_area": return "総面積" in n and not any(x in n for x in ("可住地", "森林"))
+    if key == "foreign_population": return "外国人人口" in n and not any(x in n for x in ("割合", "比率"))
+    if key == "working_age_population": return ("15～64歳人口" in n or "15-64歳人口" in n or "生産年齢人口" in n) and "割合" not in n and "比率" not in n
+    if key == "elderly_population": return ("65歳以上人口" in n or "老年人口" in n) and "割合" not in n and "比率" not in n
+    if key == "daytime_population": return "昼間人口" in n and "比率" not in n
+    if key == "labor_force": return "労働力人口" in n and "率" not in n
+    if key == "unemployed_count": return "完全失業者数" in n or "失業者数" in n
+    if key == "employed_count": return "就業者数" in n and "第三次産業" not in n
+    if key == "tertiary_workers": return ("第三次産業就業者数" in n or "第3次産業就業者数" in n)
+    if key == "commuters_out": return ("他市区町村への通勤者数" in n or "他市町村への通勤者数" in n)
+    if key == "taxable_income_total": return "課税対象所得" in n and "一人当たり" not in n and "一人あたり" not in n
+    if key == "taxpayer_count": return "納税義務者数" in n
+    if key == "population_2015": return n == "総人口" or n == "総人口(総数)"
+    if key == "future_population_2050": return ("将来推計人口" in n or "将来人口" in n) and "指数" not in n
+    return False
+
+def find_data(key, terms, years, preferred_cycle=None):
+    for term in terms:
+        try:
+            meta = api("getIndicatorInfo", {"Lang":"JP","SearchIndicatorWord":term})
+        except Exception as e:
+            print(f"  metadata error {term}: {e}")
+            continue
+        for c in classes(meta):
+            code = c.get("@code")
+            name = c.get("@name", "")
+            if not code or not matches(key, name): continue
+            for year in years:
+                vv = [v for v in variants(c) if valid_variant(v, year)]
+                vv.sort(key=lambda v: 0 if str(v.get("cycle",{}).get("@code")) == (preferred_cycle or ("4" if "FY" in str(year) else "3")) else 1)
+                for v in vv:
+                    cycle = str(v.get("cycle", {}).get("@code", "3"))
+                    try:
+                        values = get_values(code, year, cycle)
+                        if values:
+                            print(f"  found {key}: {name} [{code}] {year}/{cycle}, {len(values)} rows")
+                            return {"values":values,"name":name,"code":code,"year":year,"cycle":cycle}
+                    except Exception as e:
+                        print(f"  data error {key}/{year}: {e}")
+    return None
+
+def put_direct(key, terms, years, unit):
+    found = find_data(key, terms, years)
+    if not found: 
+        print(f"  MISSING {key}")
+        return
+    count = 0
+    for code, value in found["values"].items():
+        city = BY_CODE.get(code)
+        if city:
+            city["values"][key] = value
+            city.setdefault("sources", {})[key] = {"source":"総務省統計ダッシュボードAPI","indicator":found["name"],"indicator_code":found["code"],"year":found["year"],"unit":unit}
+            count += 1
+    print(f"  saved {key}: {count}/{len(CITIES)}")
+
+def put_aux(key, terms, years):
+    found = find_data(key, terms, years)
+    if not found:
+        print(f"  MISSING AUX {key}")
+        return
+    count = 0
+    for code, value in found["values"].items():
+        city = BY_CODE.get(code)
+        if city:
+            city["values"][key] = value
+            city.setdefault("sources", {})[key] = {"source":"総務省統計ダッシュボードAPI","indicator":found["name"],"indicator_code":found["code"],"year":found["year"]}
+            count += 1
+    print(f"  saved aux {key}: {count}/{len(CITIES)}")
+
+# Retain existing user-confirmed values; only fill missing cells.
+put_direct("business_establishments", ["民営事業所数","事業所数"], [2021,2016], "事業所")
+put_direct("fiscal_strength_index", ["財政力指数"], [2024,2023,2022,2021,2020], "指数")
+put_direct("manufacturing_shipments", ["製造品出荷額等"], [2023,2022,2021,2020], "百万円")
+put_direct("average_age", ["平均年齢"], [2020,2015], "歳")
+put_direct("life_expectancy", ["平均寿命"], [2020,2015], "年")
+put_direct("housing_starts", ["新設住宅着工戸数"], [2024,2023,2022,2021,2020], "戸")
+put_direct("university_students", ["大学在学者数","大学学生数","大学生数"], [2023,2022,2021,2020], "人")
+
+AUX = [
+ ("total_area",["総面積"],[2024,2023,2020]),
+ ("foreign_population",["外国人人口"],[2020,2021,2022,2023,2024]),
+ ("working_age_population",["15～64歳人口","生産年齢人口"],[2020,2015]),
+ ("elderly_population",["65歳以上人口","老年人口"],[2020,2015]),
+ ("daytime_population",["昼間人口"],[2020,2015]),
+ ("labor_force",["労働力人口"],[2020,2015]),
+ ("unemployed_count",["完全失業者数","失業者数"],[2020,2015]),
+ ("employed_count",["就業者数"],[2020,2015]),
+ ("tertiary_workers",["第三次産業就業者数","第3次産業就業者数"],[2020,2015]),
+ ("commuters_out",["他市区町村への通勤者数","他市区町村への通勤"],[2020,2015]),
+ ("taxable_income_total",["課税対象所得"],[2023,2022,2021,2020]),
+ ("taxpayer_count",["納税義務者数"],[2023,2022,2021,2020]),
+ ("population_2015",["総人口"],[2015]),
+ ("future_population_2050",["将来推計人口","将来人口"],[2050]),
+]
+for k,t,y in AUX:
+    if not all(k in c["values"] for c in CITIES):
+        put_aux(k,t,y)
+
+def fill(key, fn, unit, note):
+    count = 0
+    for c in CITIES:
+        if key in c["values"] and c["values"][key] is not None: continue
+        try: value = fn(c["values"])
+        except Exception: value = None
+        if value is not None and value == value:
+            c["values"][key] = round(float(value), 4)
+            c.setdefault("sources", {})[key] = {"source":"公式統計から算出","note":note}
+            count += 1
+    print(f"  derived {key}: {count}/{len(CITIES)}")
+
+def num(v,k):
+    try: return float(v[k])
+    except (KeyError,TypeError,ValueError): return None
+
+fill("population_density", lambda v: num(v,"population")/num(v,"total_area") if num(v,"population") and num(v,"total_area") else None, "人/km2", "2020年人口÷取得済み総面積")
+fill("population_change_rate", lambda v: (num(v,"population")/num(v,"population_2015")-1)*100 if num(v,"population") and num(v,"population_2015") else None, "%", "2020年人口と2015年人口から算出")
+fill("day_night_ratio", lambda v: num(v,"daytime_population")/num(v,"population")*100 if num(v,"daytime_population") is not None and num(v,"population") else None, "%", "昼間人口÷夜間人口（総人口）×100")
+fill("foreign_resident_share", lambda v: num(v,"foreign_population")/num(v,"population")*100 if num(v,"foreign_population") is not None and num(v,"population") else None, "%", "外国人人口÷総人口×100")
+fill("working_age_share", lambda v: num(v,"working_age_population")/num(v,"population")*100 if num(v,"working_age_population") is not None and num(v,"population") else None, "%", "15～64歳人口÷総人口×100")
+fill("elderly_share", lambda v: num(v,"elderly_population")/num(v,"population")*100 if num(v,"elderly_population") is not None and num(v,"population") else None, "%", "65歳以上人口÷総人口×100")
+fill("unemployment_rate", lambda v: num(v,"unemployed_count")/num(v,"labor_force")*100 if num(v,"unemployed_count") is not None and num(v,"labor_force") else None, "%", "完全失業者数÷労働力人口×100")
+fill("tertiary_industry_share", lambda v: num(v,"tertiary_workers")/num(v,"employed_count")*100 if num(v,"tertiary_workers") is not None and num(v,"employed_count") else None, "%", "第三次産業就業者数÷就業者数×100")
+fill("university_students_per_10k", lambda v: num(v,"university_students")/num(v,"population")*10000 if num(v,"university_students") is not None and num(v,"population") else None, "人/1万人", "大学在学者数÷総人口×10000")
+fill("population_index_2050", lambda v: num(v,"future_population_2050")/num(v,"population")*100 if num(v,"future_population_2050") is not None and num(v,"population") else None, "指数(2020=100)", "2050年将来推計人口÷2020年人口×100")
+fill("taxable_income_per_capita", lambda v: num(v,"taxable_income_total")*1000/num(v,"taxpayer_count") if num(v,"taxable_income_total") is not None and num(v,"taxpayer_count") else None, "千円", "課税対象所得（百万円）÷納税義務者数×1000")
+
+# Keep the original 19-item game schema, and expose auxiliary fields only for audit.
+CRITERIA = json.loads((DATA/"criteria.json").read_text(encoding="utf-8"))["criteria"]
+for c in CITIES:
+    c["type"] = "municipality"
+    c["prefecture"] = c.get("prefecture", c.get("prefectureCode",""))
+    c["id"] = c.get("id") or c["code"]
+    # Keep all original values, including helper fields; game reads only criterion IDs.
+out = {
+ "metadata":{"schema_version":1,"source":"総務省統計ダッシュボードAPI・公式統計からの算出","base_year":2020,
+             "municipality_count":len(CITIES),"generated_at":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime()),
+             "notice":"値が確認できない項目は欠測のまま。各値の出典は各自治体のsourcesに記録。"},
+ "cities":CITIES
+}
+(DATA/"cities.json").write_text(json.dumps(out,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+summary={}
+for criterion in CRITERIA:
+    key=criterion["id"]
+    summary[key]=sum(1 for c in CITIES if isinstance(c.get("values",{}).get(key),(int,float)))
+print("FINAL COUNTS",json.dumps(summary,ensure_ascii=False))
+print("WROTE data/cities.json",len(CITIES),"municipalities")
