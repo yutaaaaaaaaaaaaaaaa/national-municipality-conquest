@@ -17,7 +17,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#101828;color:#e6edf7
 small{color:#687386}label{display:block;margin:10px 0}
 </style>
 </head>
-<body><div style="position:sticky;top:0;z-index:9999;background:#17365d;color:white;padding:10px 14px;font-weight:bold;text-align:center">BUILD CHECK 2026-12-05 14:10 JST｜実データ存在確認・既存値保持版</div><div style="font-size:12px;text-align:center;padding:6px;background:#e8f1ff;color:#174ea6;font-weight:700">データ統合ツール 2026-12-05-build-3（実データ存在確認・既存値保持）</div><div class="wrap">
+<body><div style="position:sticky;top:0;z-index:9999;background:#17365d;color:white;padding:10px 14px;font-weight:bold;text-align:center">BUILD CHECK 2026-12-05 14:20 JST｜指標データ検証・既存値保持版</div><div style="font-size:12px;text-align:center;padding:6px;background:#e8f1ff;color:#174ea6;font-weight:700">データ統合ツール 2026-12-05-build-3（実データ存在確認・既存値保持）</div><div class="wrap">
 <h1>全国市区町村・19項目データ統合ツール</h1>
 <p>人口JSONまたは既存の統合JSONを読み込み、取得済みデータを保持したまま未取得項目を追加します。</p>
 <div class="panel">
@@ -129,7 +129,7 @@ async function findIndicatorWithData(f){
   const err=resultError(j);if(err&& !/正常に終了/.test(err))continue;
   for(const c of metaClasses(j)){
    const code=c["@code"],name=c["@name"]||"";
-   if(!/^\\d{19}$/.test(code||"") || !indicatorMatchesField(f,name))continue;
+   if(!/^[0-9]{19}$/.test(code||"") || !indicatorMatchesField(f,name))continue;
    const variants=Array.isArray(c.CLASS)?c.CLASS:(c.CLASS?[c.CLASS]:[]);
    for(const time of f.times){
     const candidates=variants.filter(v=>variantSupports(v,time));
