@@ -6,6 +6,7 @@ FILES = {
     "A_population": "000040463584",
     "E_education": "000040463588",
     "F_labor": "000040463589",
+    "census_average_age_2020": "000032142408",
 }
 for label, stat_id in FILES.items():
     url = f"https://www.e-stat.go.jp/stat-search/file-download?statInfId={stat_id}&fileKind=0"
