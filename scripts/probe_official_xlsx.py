@@ -26,7 +26,7 @@ for label, stat_id in FILES.items():
                     print("ROW",ri," | ".join("" if x is None else str(x) for x in row))
                 if label == "census_commuting_flow_2020":
                     for ri,row in enumerate(ws.iter_rows(min_row=11,values_only=True),11):
-                        if str(row[1]).strip() == "34212":
+                        if "東広島市" in str(row[3]):
                             print("FLOW_EAST_HIROSHIMA",ri," | ".join("" if x is None else str(x) for x in row))
                 elif label == "census_average_age_2020":
                     for ri,row in enumerate(ws.iter_rows(min_row=13,values_only=True),13):
