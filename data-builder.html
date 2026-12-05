@@ -132,6 +132,17 @@ $("file").addEventListener("change",async e=>{const f=e.target.files[0];if(!f)re
 $("run").addEventListener("click",async()=>{
  $("run").disabled=true;$("items").innerHTML="";$("bar").style.width="0%";
  const cities=base.cities.map(c=>({...c,values:{...(c.values||{})}}));
+ // 前回の統合結果に誤った意味の値が保存されていた場合は、項目から外して再取得する。
+ const priorReport=Array.isArray(base.metadata?.report)?base.metadata.report:[];
+ for(const item of priorReport){
+  const key=item.key||"",name=String(item.indicatorName||"");
+  if(key==="average_age" && name.includes("年齢中位数")) for(const city of cities) delete city.values.average_age;
+  if(key==="life_expectancy" && name.includes("平均余命") && !name.includes("平均寿命")) for(const city of cities) delete city.values.life_expectancy;
+  if(key==="population_density" && name.includes("人口集中地区")) for(const city of cities) delete city.values.population_density;
+  if(key==="foreign_resident_share" && name==="外国人人口") for(const city of cities){city.values.foreign_population=city.values.foreign_resident_share;delete city.values.foreign_resident_share;}
+  if(key==="out_commuting_share" && (name.includes("通勤者数")||name.includes("通勤者"))) for(const city of cities){city.values.commuters_out=city.values.out_commuting_share;delete city.values.out_commuting_share;}
+  if(key==="taxable_income_per_capita" && name.includes("課税対象所得") && !name.includes("一人当たり") && !name.includes("一人あたり")) for(const city of cities){city.values.taxable_income_total=city.values.taxable_income_per_capita;delete city.values.taxable_income_per_capita;}
+ }
  const codeMap=new Map(cities.map(c=>[String(c.code).padStart(5,"0"),c]));
  const report=[];let done=0;
  for(const f of FIELDS){
