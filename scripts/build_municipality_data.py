@@ -280,7 +280,7 @@ def import_commuting_school_share():
     """Import the official 2020 Census outbound work/school share by residence municipality."""
     from io import BytesIO
     from openpyxl import load_workbook
-    url = "https://www.e-stat.go.jp/stat-search/file-download?statInfId=000032214145&fileKind=0"
+    url = "https://www.e-stat.go.jp/stat-search/file-download?statInfId=000032214247&fileKind=0"
     req = urllib.request.Request(url, headers={"User-Agent":"Mozilla/5.0 municipality-statistics-builder"})
     try:
         with urllib.request.urlopen(req, timeout=120) as res:
@@ -295,6 +295,7 @@ def import_commuting_school_share():
         outbound = {}
         for row in ws.iter_rows(min_row=11, values_only=True):
             if len(row) < 10: continue
+            if "東広島市" in str(row[3]): print("HIROSHIMA_FLOW_ROW", row[3], row[4], row[5], row[9])
             pref_raw = str(row[2] or "").strip()
             name_raw = str(row[3] or "").strip()
             category = str(row[5] or "").strip()
