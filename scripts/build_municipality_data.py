@@ -215,6 +215,67 @@ def num(v,k):
     except (KeyError,TypeError,ValueError): return None
 
 
+def import_ssds_population_and_labor():
+    """Import official 2026 Municipal Statistics Excel A and F tables (2020 census values)."""
+    import xlrd
+    specs = [
+        ("000040463584", {
+            "working_age_population":"15～64歳人口",
+            "elderly_population":"65歳以上人口",
+        }),
+        ("000040463589", {
+            "employed_count":"就業者数",
+            "tertiary_workers":"第３次産業就業者数",
+            "commuters_out":"他市区町村への通勤者数",
+        }),
+    ]
+    saved = {}
+    for stat_id, wanted in specs:
+        url = f"https://www.e-stat.go.jp/stat-search/file-download?statInfId={stat_id}&fileKind=0"
+        req = urllib.request.Request(url, headers={"User-Agent":"Mozilla/5.0 municipality-statistics-builder"})
+        try:
+            with urllib.request.urlopen(req, timeout=90) as res:
+                body = res.read()
+            book = xlrd.open_workbook(file_contents=body)
+            ws = book.sheet_by_index(0)
+            header_row = [re.sub(r"\s+", "", str(ws.cell_value(5, c))) for c in range(ws.ncols)]
+            cols = {}
+            for key, label in wanted.items():
+                target = re.sub(r"\s+", "", label)
+                for c, header in enumerate(header_row):
+                    if target in header:
+                        cols[key] = c
+                        break
+                if key not in cols:
+                    print(f"  SSDS column missing {key}: {label}")
+            for ri in range(10, ws.nrows):
+                raw_code = str(ws.cell_value(ri, 1)).strip()
+                if not raw_code.isdigit():
+                    continue
+                code = raw_code.zfill(5)
+                city = BY_CODE.get(code)
+                if not city:
+                    continue
+                for key, col in cols.items():
+                    try:
+                        value = float(ws.cell_value(ri, col))
+                        if value < 0: continue
+                        city["values"][key] = value
+                        city.setdefault("sources", {})[key] = {
+                            "source":"総務省統計局・統計でみる市区町村のすがた2026",
+                            "table":("A 人口・世帯" if stat_id == "000040463584" else "F 労働"),
+                            "year":2020,
+                            "indicator":wanted[key],
+                        }
+                        saved[key] = saved.get(key, 0) + 1
+                    except (TypeError, ValueError):
+                        pass
+            book.release_resources()
+        except Exception as e:
+            print(f"  SSDS import error {stat_id}:", repr(e))
+    for key, count in saved.items():
+        print(f"  imported SSDS {key}: {count}/{len(CITIES)}")
+
 def import_life_expectancy():
     """Import official 2020 municipal life tables; average male/female e0."""
     from io import BytesIO
@@ -265,11 +326,15 @@ def import_life_expectancy():
 
 
 import_life_expectancy()
+import_ssds_population_and_labor()
 
 fill("population_density", lambda v: num(v,"population")/(num(v,"total_area")/100) if num(v,"population") and num(v,"total_area") else None, "人/km2", "2020年人口÷総面積（haをkm2に換算）")
 fill("population_change_rate", lambda v: (num(v,"population")/num(v,"population_2015")-1)*100 if num(v,"population") and num(v,"population_2015") else None, "%", "2020年人口と2015年人口から算出")
 fill("day_night_ratio", lambda v: num(v,"daytime_population")/num(v,"population")*100 if num(v,"daytime_population") is not None and num(v,"population") else None, "%", "昼間人口÷夜間人口（総人口）×100")
 fill("foreign_resident_share", lambda v: num(v,"foreign_population")/num(v,"population")*100 if num(v,"foreign_population") is not None and num(v,"population") else None, "%", "外国人人口÷総人口×100")
+fill("working_age_share", lambda v: num(v,"working_age_population")/num(v,"population")*100 if num(v,"working_age_population") is not None and num(v,"population") else None, "%", "2020年15～64歳人口÷総人口×100（総務省統計局）")
+fill("elderly_share", lambda v: num(v,"elderly_population")/num(v,"population")*100 if num(v,"elderly_population") is not None and num(v,"population") else None, "%", "2020年65歳以上人口÷総人口×100（総務省統計局）")
+fill("tertiary_industry_share", lambda v: num(v,"tertiary_workers")/num(v,"employed_count")*100 if num(v,"tertiary_workers") is not None and num(v,"employed_count") else None, "%", "2020年第三次産業就業者数÷就業者数×100（総務省統計局）")
 fill("working_age_share", lambda v: num(v,"working_age_population")/num(v,"population")*100 if num(v,"working_age_population") is not None and num(v,"population") else None, "%", "15～64歳人口÷総人口×100")
 fill("elderly_share", lambda v: num(v,"elderly_population")/num(v,"population")*100 if num(v,"elderly_population") is not None and num(v,"population") else None, "%", "65歳以上人口÷総人口×100")
 fill("unemployment_rate", lambda v: num(v,"unemployed_count")/num(v,"labor_force")*100 if num(v,"unemployed_count") is not None and num(v,"labor_force") else None, "%", "完全失業者数÷労働力人口×100")
