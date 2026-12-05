@@ -17,7 +17,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#101828;color:#e6edf7
 small{color:#687386}label{display:block;margin:10px 0}
 </style>
 </head>
-<body><div style="font-size:12px;text-align:center;padding:6px;background:#e8f1ff;color:#174ea6;font-weight:700">データ統合ツール 2026-12-05-build-0910（指標名の最終検証あり）</div><div class="wrap">
+<body><div style="font-size:12px;text-align:center;padding:6px;background:#e8f1ff;color:#174ea6;font-weight:700">データ統合ツール 2026-12-05-build-3（実データ存在確認・既存値保持）</div><div class="wrap">
 <h1>全国市区町村・19項目データ統合ツール</h1>
 <p>人口JSONまたは既存の統合JSONを読み込み、取得済みデータを保持したまま未取得項目を追加します。</p>
 <div class="panel">
@@ -119,6 +119,37 @@ async function findIndicator(f){
  }
  return null;
 }
+
+// 指標名が見つかっただけで採用せず、実際に市区町村の値が返る候補まで順に試す。
+// API検索の先頭にある空データ指標で処理が止まる問題を防ぐ。
+async function findIndicatorWithData(f){
+ for(const term of f.terms){
+  let j;
+  try{j=await getJSON(API+"getIndicatorInfo?"+new URLSearchParams({Lang:"JP",SearchIndicatorWord:term}));}catch(e){continue;}
+  const err=resultError(j);if(err&& !/正常に終了/.test(err))continue;
+  for(const c of metaClasses(j)){
+   const code=c["@code"],name=c["@name"]||"";
+   if(!/^\\d{19}$/.test(code||"") || !indicatorMatchesField(f,name))continue;
+   const variants=Array.isArray(c.CLASS)?c.CLASS:(c.CLASS?[c.CLASS]:[]);
+   for(const time of f.times){
+    const candidates=variants.filter(v=>variantSupports(v,time));
+    const wanted=String(time).includes("FY")?"4":"3";
+    candidates.sort((a,b)=>{
+     const ac=String(a?.cycle?.["@code"]||""),bc=String(b?.cycle?.["@code"]||"");
+     return (ac===wanted?0:1)-(bc===wanted?0:1);
+    });
+    for(const variant of candidates){
+     const candidate={code,name,variant,cycle:String(variant.cycle["@code"]),timeHint:time};
+     try{
+      const values=await fetchAtTime(candidate,time);
+      if(Object.keys(values).length)return {...candidate,values,usedTime:time};
+     }catch(e){}
+    }
+   }
+  }
+ }
+ return null;
+}
 function dataObjects(j){const x=j?.GET_STATS?.STATISTICAL_DATA?.DATA_INF?.DATA_OBJ;if(!x)return [];return Array.isArray(x)?x:[x]}
 function valuesByRegion(j){const out={};for(const o of dataObjects(j)){const v=o.VALUE||{};const code=String(v["@regionCode"]||"");const n=Number(v["$"]);if(code&&Number.isFinite(n))out[code]=n;}return out}
 async function fetchAtTime(indicator,time){
@@ -132,13 +163,7 @@ $("file").addEventListener("change",async e=>{const f=e.target.files[0];if(!f)re
 $("run").addEventListener("click",async()=>{
  $("run").disabled=true;$("items").innerHTML="";$("bar").style.width="0%";
  const cities=base.cities.map(c=>({...c,values:{...(c.values||{})}}));
- // 意味の違う統計値が以前のJSONに残っていても、対象指標には流用しない。
- // 正しい指標名で再取得できた場合だけ、下の取得処理で値を戻す。
- for(const city of cities){
-  for(const key of ["average_age","life_expectancy","foreign_resident_share","out_commuting_share","taxable_income_per_capita","population_density","unemployment_rate","working_age_share","elderly_share","tertiary_industry_share","population_change_rate","housing_starts_per_1k","university_students_per_10k"]){
-   delete city.values[key];
-  }
- }
+ // 既存の正しい値は保持する。過去の取得履歴で誤った指標名が確認できた場合だけ該当値を除外する。
  // 前回の統合結果に誤った意味の値が保存されていた場合は、項目から外して再取得する。
  const priorReport=Array.isArray(base.metadata?.report)?base.metadata.report:[];
  for(const item of priorReport){
@@ -156,17 +181,13 @@ $("run").addEventListener("click",async()=>{
   try{
    if(f.key==="population"&&cities.some(c=>Number.isFinite(c.values.population))){addItem(f,"既存の人口JSONを使用","good");report.push({key:f.key,status:"既存人口データ",year:base.time||"2020"});done++;$("bar").style.width=(done/19*100)+"%";continue}
    setProgress(f.name+" の公式指標を検索中…");
-   const ind=await findIndicator(f);
+   const ind=await findIndicatorWithData(f);
    if(!ind || !indicatorMatchesField(f,ind.name)){
     addItem(f,"指標名が項目の定義と一致しないため採用しません","warn");
     report.push({key:f.key,status:"指標名不一致",indicatorName:ind?.name||null});
     done++;$("bar").style.width=(done/19*100)+"%";continue;
    }
-   let vals=null,usedTime="",lastApiError="";
-   for(const time of f.times){
-    try{const v=await fetchAtTime(ind,time);if(Object.keys(v).length){vals=v;usedTime=time;break}}
-    catch(err){lastApiError=err.message||String(err)}
-   }
+   let vals=ind.values,usedTime=ind.usedTime,lastApiError="";
    if(!vals){const detail=lastApiError?(" API応答: "+lastApiError):"";
     addItem(f,"指標「"+ind.name+"」は見つかりましたが、候補年の値がありません。"+detail,"warn");
     report.push({key:f.key,status:"値なし",indicatorCode:ind.code,indicatorName:ind.name,apiError:lastApiError||undefined});}
@@ -207,10 +228,9 @@ $("run").addEventListener("click",async()=>{
   const missingCount=cities.length-existingCount;
   if(missingCount===0){auxResults[a.key]=`全国分取得済み（${existingCount}/${cities.length}地域）`;continue;}
   try{
-   const ind=await findIndicator({terms:a.terms,times:a.times});
+   const ind=await findIndicatorWithData({key:a.key,terms:a.terms,times:a.times});
    if(!ind){auxResults[a.key]="指標が見つからない";continue;}
-   let vals=null,used="";
-   for(const time of a.times){try{const v=await fetchAtTime(ind,time);if(Object.keys(v).length){vals=v;used=time;break}}catch(e){}}
+   let vals=ind.values,used=ind.usedTime;
    if(!vals){auxResults[a.key]="候補年の市区町村データなし";continue;}
    let matched=0;
    for(const [raw,value] of Object.entries(vals)){
