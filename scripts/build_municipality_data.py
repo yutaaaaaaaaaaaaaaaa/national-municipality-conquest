@@ -276,6 +276,48 @@ def import_ssds_population_and_labor():
     for key, count in saved.items():
         print(f"  imported SSDS {key}: {count}/{len(CITIES)}")
 
+def import_average_age_2020():
+    """Import mean age directly from the official 2020 Population Census table 2-5."""
+    from io import BytesIO
+    from openpyxl import load_workbook
+    url = "https://www.e-stat.go.jp/stat-search/file-download?statInfId=000032142408&fileKind=0"
+    req = urllib.request.Request(url, headers={"User-Agent":"Mozilla/5.0 municipality-statistics-builder"})
+    try:
+        with urllib.request.urlopen(req, timeout=120) as res:
+            body = res.read()
+        wb = load_workbook(BytesIO(body), read_only=True, data_only=True)
+        ws = wb["b02_05"]
+        header = next(ws.iter_rows(min_row=7, max_row=7, values_only=True))
+        col_avg = next(i for i, v in enumerate(header) if str(v).strip() == "平均年齢")
+        id_header = next(ws.iter_rows(min_row=12, max_row=12, values_only=True))
+        col_code = next(i for i, v in enumerate(id_header) if str(v).strip() == "2020年_地域コード")
+        saved = 0
+        for row in ws.iter_rows(min_row=13, values_only=True):
+            if str(row[0]).strip() != "0_国籍総数" or str(row[1]).strip() != "0_総数":
+                continue
+            raw_code = str(row[col_code]).strip()
+            if not raw_code.isdigit(): continue
+            code = raw_code.zfill(5)
+            city = BY_CODE.get(code)
+            if not city: continue
+            try:
+                age = float(row[col_avg])
+                if age <= 0: continue
+                city["values"]["average_age"] = round(age, 5)
+                city.setdefault("sources", {})["average_age"] = {
+                    "source":"総務省統計局・令和2年国勢調査 人口等基本集計 表2-5",
+                    "year":2020,
+                    "indicator":"平均年齢（国籍総数・男女総数）",
+                    "note":"年齢不詳を除いて算出"
+                }
+                saved += 1
+            except (TypeError, ValueError):
+                pass
+        wb.close()
+        print(f"  imported average_age: {saved}/{len(CITIES)}")
+    except Exception as e:
+        print("  census average-age import error:", repr(e))
+
 def import_life_expectancy():
     """Import official 2020 municipal life tables; average male/female e0."""
     from io import BytesIO
@@ -325,6 +367,7 @@ def import_life_expectancy():
         print("  life-table import error:", repr(e))
 
 
+import_average_age_2020()
 import_life_expectancy()
 import_ssds_population_and_labor()
 
