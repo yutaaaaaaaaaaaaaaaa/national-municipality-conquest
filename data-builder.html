@@ -129,7 +129,7 @@ async function findIndicatorWithData(f){
   const err=resultError(j);if(err&& !/正常に終了/.test(err))continue;
   for(const c of metaClasses(j)){
    const code=c["@code"],name=c["@name"]||"";
-   if(!/^\\d{19}$/.test(code||"") || !indicatorMatchesField(f,name))continue;
+   if(!/^[0-9]{19}$/.test(code||"") || !indicatorMatchesField(f,name))continue;
    const variants=Array.isArray(c.CLASS)?c.CLASS:(c.CLASS?[c.CLASS]:[]);
    for(const time of f.times){
     const candidates=variants.filter(v=>variantSupports(v,time));
