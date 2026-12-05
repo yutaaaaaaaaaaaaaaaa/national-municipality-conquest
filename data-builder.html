@@ -87,7 +87,7 @@ function indicatorMatchesField(f,name){
  if(f.key==="population_density") return n.includes("人口密度") && !n.includes("人口集中地区");
  if(f.key==="average_age") return n.includes("平均年齢");
  if(f.key==="life_expectancy") return n.includes("平均寿命");
- if(f.key==="foreign_resident_share") return n.includes("外国人人口割合") || n.includes("外国人住民割合") || n==="外国人人口";
+ if(f.key==="foreign_resident_share") return n.includes("外国人人口割合") || n.includes("外国人住民割合");
  if(f.key==="out_commuting_share") return (n.includes("通勤")||n.includes("通学")) && (n.includes("割合")||n.includes("比率"));
  if(f.key==="taxable_income_per_capita") return n.includes("一人当たり") || n.includes("一人あたり") || n.includes("納税義務者一人当たり");
  return true;
@@ -132,6 +132,13 @@ $("file").addEventListener("change",async e=>{const f=e.target.files[0];if(!f)re
 $("run").addEventListener("click",async()=>{
  $("run").disabled=true;$("items").innerHTML="";$("bar").style.width="0%";
  const cities=base.cities.map(c=>({...c,values:{...(c.values||{})}}));
+ // 意味の違う統計値が以前のJSONに残っていても、対象指標には流用しない。
+ // 正しい指標名で再取得できた場合だけ、下の取得処理で値を戻す。
+ for(const city of cities){
+  for(const key of ["average_age","life_expectancy","foreign_resident_share","out_commuting_share","taxable_income_per_capita","population_density","unemployment_rate","working_age_share","elderly_share","tertiary_industry_share","population_change_rate","housing_starts_per_1k","university_students_per_10k"]){
+   delete city.values[key];
+  }
+ }
  // 前回の統合結果に誤った意味の値が保存されていた場合は、項目から外して再取得する。
  const priorReport=Array.isArray(base.metadata?.report)?base.metadata.report:[];
  for(const item of priorReport){
