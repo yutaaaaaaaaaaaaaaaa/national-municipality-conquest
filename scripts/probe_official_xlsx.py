@@ -19,7 +19,11 @@ for label, stat_id in FILES.items():
         for ws in book.sheets():
             print("SHEET",ws.name,"size",ws.nrows,ws.ncols)
             for ri in range(min(ws.nrows,12)):
-                print("ROW",ri+1," | ".join(str(ws.cell_value(ri,ci)) for ci in range(min(ws.ncols,12))))
+                print("ROW",ri+1," | ".join(str(ws.cell_value(ri,ci)) for ci in range(ws.ncols)))
+            for ri in range(10,ws.nrows):
+                if str(ws.cell_value(ri,1)).strip() == "34212":
+                    print("EAST_HIROSHIMA_ROW",ri+1," | ".join(str(ws.cell_value(ri,ci)) for ci in range(ws.ncols)))
+                    break
             hits=0
             for ri in range(ws.nrows):
                 line=" | ".join(str(ws.cell_value(ri,ci)) for ci in range(ws.ncols))
