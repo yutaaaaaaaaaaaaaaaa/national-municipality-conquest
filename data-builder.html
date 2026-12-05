@@ -50,9 +50,9 @@ const FIELDS=[
 {key:"day_night_ratio",name:"昼夜間人口比率",terms:["昼夜間人口比率","昼間人口比率","夜間人口比率"],times:["2020CY00","2015CY00"]},
 {key:"business_establishments",name:"事業所数",terms:["事業所数","民営事業所数","事業所"],times:["2021CY00","2016CY00"]},
 {key:"population_density",name:"人口密度",terms:["人口密度","可住地人口密度"],times:["2020CY00"]},
-{key:"average_age",name:"平均年齢",terms:["平均年齢","年齢中位数"],times:["2020CY00","2015CY00"]},
+{key:"average_age",name:"平均年齢",terms:["平均年齢"],times:["2020CY00","2015CY00"]},
 {key:"unemployment_rate",name:"完全失業率",terms:["完全失業率","失業率"],times:["2020CY00","2015CY00"]},
-{key:"life_expectancy",name:"平均寿命",terms:["平均寿命","平均余命"],times:["2020CY00","2015CY00"]},
+{key:"life_expectancy",name:"平均寿命",terms:["平均寿命"],times:["2020CY00","2015CY00"]},
 {key:"foreign_resident_share",name:"外国人住民割合",terms:["外国人人口割合","外国人住民割合","外国人人口","外国人住民"],times:["2020CY00","2015CY00"]},
 {key:"fiscal_strength_index",name:"財政力指数",terms:["財政力指数","財政力"],times:["2024FY00","2023FY00","2022FY00","2021FY00","2020FY00","2024CY00","2023CY00","2022CY00","2021CY00","2020CY00"]},
 {key:"working_age_share",name:"生産年齢人口比率",terms:["生産年齢人口割合","生産年齢人口比率","生産年齢人口"],times:["2020CY00","2015CY00"]},
@@ -60,10 +60,10 @@ const FIELDS=[
 {key:"tertiary_industry_share",name:"第三次産業就業者割合",terms:["第三次産業就業者割合","第3次産業就業者割合","第三次産業就業者","第3次産業就業者"],times:["2020CY00","2015CY00"]},
 {key:"manufacturing_shipments",name:"製造品出荷額",terms:["製造品出荷額等"],times:["2023CY00","2022CY00","2021CY00","2020CY00"]},
 {key:"university_students_per_10k",name:"人口1万人あたり大学生数",terms:["大学学生数","大学在学者数","大学生数"],times:["2023CY00","2022CY00","2021CY00","2020CY00"]},
-{key:"out_commuting_share",name:"他市町村への通勤・通学者割合",terms:["他市区町村への通勤","他市町村への通勤","流出人口","通勤通学者"],times:["2020CY00","2015CY00"]},
+{key:"out_commuting_share",name:"他市町村への通勤・通学者割合",terms:["他市町村への通勤割合","他市町村への通学割合","他市区町村への通勤割合"],times:["2020CY00","2015CY00"]},
 {key:"population_index_2050",name:"2050年人口指数",terms:["将来人口指数","2050年人口","将来推計人口"],times:["2050CY00"]},
 {key:"housing_starts_per_1k",name:"人口1000人あたり新設住宅着工数",terms:["新設住宅着工戸数"],times:["2024CY00","2023CY00","2022CY00","2021CY00","2020CY00"]},
-{key:"taxable_income_per_capita",name:"一人当たり課税対象所得",terms:["課税対象所得","納税義務者一人当たり","課税所得"],times:["2023CY00","2022CY00","2021CY00","2020CY00"]}
+{key:"taxable_income_per_capita",name:"一人当たり課税対象所得",terms:["納税義務者一人当たり課税対象所得","一人当たり課税対象所得","納税義務者一人当たり課税所得"],times:["2023CY00","2022CY00","2021CY00","2020CY00"]}
 ];
 let base=null,result=null;
 const $=id=>document.getElementById(id);
@@ -82,6 +82,16 @@ function variantSupports(v,time){
  // 市区町村(04)・原数値(01)を必須にし、国勢調査などの非年次系列も候補に含める。
  return !!cycle && rank==="4" && seasonal==="1" && (!from || from<=y) && (!to || to>=y);
 }
+function indicatorMatchesField(f,name){
+ const n=String(name||"");
+ if(f.key==="population_density") return n.includes("人口密度") && !n.includes("人口集中地区");
+ if(f.key==="average_age") return n.includes("平均年齢");
+ if(f.key==="life_expectancy") return n.includes("平均寿命");
+ if(f.key==="foreign_resident_share") return n.includes("外国人人口割合") || n.includes("外国人住民割合") || n==="外国人人口";
+ if(f.key==="out_commuting_share") return (n.includes("通勤")||n.includes("通学")) && (n.includes("割合")||n.includes("比率"));
+ if(f.key==="taxable_income_per_capita") return n.includes("一人当たり") || n.includes("一人あたり") || n.includes("納税義務者一人当たり");
+ return true;
+}
 async function findIndicator(f){
  for(const term of f.terms){
   const url=API+"getIndicatorInfo?"+new URLSearchParams({Lang:"JP",SearchIndicatorWord:term});
@@ -90,6 +100,7 @@ async function findIndicator(f){
   for(const c of classes){
    const code=c["@code"],name=c["@name"]||"";
    if(!/^\d{19}$/.test(code||""))continue;
+   if(!indicatorMatchesField(f,name))continue;
    // 注記の有無だけでは除外しない。市区町村・年次・原数値は CLASS で判定する。
    const variants=Array.isArray(c.CLASS)?c.CLASS:(c.CLASS?[c.CLASS]:[]);
    for(const time of f.times){
