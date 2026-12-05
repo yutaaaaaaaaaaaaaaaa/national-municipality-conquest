@@ -193,23 +193,26 @@ $("run").addEventListener("click",async()=>{
   {key:"tertiary_workers",terms:["第三次産業就業者数","第３次産業就業者数"],times:["2020CY00"]},
   {key:"commuters_out",terms:["他市区町村への通勤者数"],times:["2020CY00"]},
   {key:"taxable_income_million_yen",terms:["課税対象所得"],times:["2024CY00","2023CY00","2022CY00"]},
+  {key:"taxpayer_count",terms:["納税義務者数","納税義務者"],times:["2023CY00","2022CY00","2021CY00"]},
   {key:"population_2015",terms:["総人口"],times:["2015CY00"]}
  ];
+ const auxResults={};
  for(const a of AUX_FIELDS){
-  if(cities.some(x=>Number.isFinite(Number(x.values?.[a.key])))) continue;
+  if(cities.some(x=>Number.isFinite(Number(x.values?.[a.key])))){auxResults[a.key]="既存データあり";continue;}
   try{
    const ind=await findIndicator({terms:a.terms,times:a.times});
-   if(!ind) continue;
+   if(!ind){auxResults[a.key]="指標が見つからない";continue;}
    let vals=null,used="";
    for(const time of a.times){try{const v=await fetchAtTime(ind,time);if(Object.keys(v).length){vals=v;used=time;break}}catch(e){}}
-   if(!vals) continue;
+   if(!vals){auxResults[a.key]="候補年の市区町村データなし";continue;}
    let matched=0;
    for(const [raw,value] of Object.entries(vals)){
     const city=codeMap.get(raw.padStart(5,"0"));
     if(city){city.values[a.key]=value;matched++}
    }
+   auxResults[a.key]=matched?`取得：${matched}地域 / ${used} / ${ind.name}`:"地域コード不一致";
    report.push({key:a.key,status:"計算用基礎値を取得",time:used,matchedRegions:matched,indicatorName:ind.name});
-  }catch(e){report.push({key:a.key,status:"補助データ取得エラー",error:e.message})}
+  }catch(e){auxResults[a.key]="取得エラー："+e.message;report.push({key:a.key,status:"補助データ取得エラー",error:e.message})}
  }
  // 公式統計から取得済みの基礎値がそろっている場合は、比率・密度を計算する。
  // 既存の4項目やAPIで取得した値は上書きしない。
@@ -256,13 +259,15 @@ $("run").addEventListener("click",async()=>{
    return e>0&&o>=0?o/e*100:NaN;
  });
  derive("taxable_income_per_capita",c=>{
-   const p=val(c,"population"),i=val(c,"taxable_income_million_yen");
-   return p>0&&i>=0?i*1000000/p:NaN;
+   const n=val(c,"taxpayer_count"),i=val(c,"taxable_income_million_yen");
+   return n>0&&i>=0?i*1000000/n:NaN;
  });
  derive("population_change_rate",c=>{
    const p=val(c,"population"),old=val(c,"population_2015");
    return p>0&&old>0?(p-old)/old*100:NaN;
  });
+ const auxNames={total_area_km2:"総面積",foreign_population:"外国人人口",working_age_population:"15～64歳人口",elderly_population:"65歳以上人口",daytime_population:"昼間人口",labor_force:"労働力人口",unemployed_count:"完全失業者数",employed_count:"就業者数",tertiary_workers:"第三次産業就業者数",commuters_out:"他市区町村への通勤者数",taxable_income_million_yen:"課税対象所得総額",taxpayer_count:"納税義務者数",population_2015:"2015年人口"};
+ for(const a of AUX_FIELDS){addItem({name:"補助："+(auxNames[a.key]||a.key),key:a.key},auxResults[a.key]||"未取得",auxResults[a.key]?.startsWith("取得：")?"good":"warn");}
  result={source:"総務省統計ダッシュボードAPI・元人口JSON",generatedAt:new Date().toISOString(),municipalityCount:cities.length,criteria:FIELDS.map(f=>({id:f.key,key:f.key,name:f.name})),metadata:{populationSource:base.source||"ユーザー提供の人口JSON",report},cities};
  const counts={};FIELDS.forEach(f=>counts[f.key]=cities.filter(c=>Number.isFinite(c.values[f.key])).length);
  $("summary").textContent=`処理完了：${cities.length}地域。項目ごとの取得数を確認してください。`;
