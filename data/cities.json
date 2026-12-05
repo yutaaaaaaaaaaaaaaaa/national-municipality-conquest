@@ -4,7 +4,7 @@
     "source": "総務省統計ダッシュボードAPI・公式統計からの算出",
     "base_year": 2020,
     "municipality_count": 1917,
-    "generated_at": "2026-12-05T05:34:37Z",
+    "generated_at": "2026-12-05T05:37:18Z",
     "notice": "値が確認できない項目は欠測のまま。各値の出典は各自治体のsourcesに記録。"
   },
   "cities": [
