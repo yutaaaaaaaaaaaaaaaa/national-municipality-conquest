@@ -214,6 +214,58 @@ def num(v,k):
     try: return float(v[k])
     except (KeyError,TypeError,ValueError): return None
 
+
+def import_life_expectancy():
+    """Import official 2020 municipal life tables; average male/female e0."""
+    from io import BytesIO
+    from openpyxl import load_workbook
+    url = "https://www.e-stat.go.jp/stat-search/file-download?statInfId=000040052725&fileKind=0"
+    req = urllib.request.Request(url, headers={"User-Agent":"Mozilla/5.0 municipality-statistics-builder"})
+    try:
+        with urllib.request.urlopen(req, timeout=90) as res:
+            body = res.read()
+        wb = load_workbook(BytesIO(body), read_only=True, data_only=True)
+        by_code = {}
+        for ws in wb.worksheets:
+            if ws.title == "目次": continue
+            code = None
+            sex = None
+            for row in ws.iter_rows(values_only=True):
+                a = row[0] if row else None
+                if isinstance(a, str) and a.startswith("表") and a[1:].isdigit():
+                    code = a[1:].zfill(5)
+                    sex = None
+                elif a in ("男", "女"):
+                    sex = a
+                elif code and sex and isinstance(a, (int, float)) and a == 0:
+                    try:
+                        e0 = float(row[6])
+                        by_code.setdefault(code, {})[sex] = e0
+                    except (TypeError, ValueError, IndexError):
+                        pass
+                    sex = None
+        wb.close()
+        saved = 0
+        for code, vals in by_code.items():
+            if "男" not in vals or "女" not in vals: continue
+            city = BY_CODE.get(code)
+            if not city: continue
+            city["values"]["life_expectancy"] = round((vals["男"] + vals["女"]) / 2, 2)
+            city.setdefault("sources", {})["life_expectancy"] = {
+                "source":"厚生労働省・令和2年市区町村別生命表（e-Stat）",
+                "year":2020,
+                "male_e0":vals["男"],
+                "female_e0":vals["女"],
+                "calculation":"男性・女性の0歳平均余命の単純平均"
+            }
+            saved += 1
+        print(f"  imported life_expectancy: {saved}/{len(CITIES)}")
+    except Exception as e:
+        print("  life-table import error:", repr(e))
+
+
+import_life_expectancy()
+
 fill("population_density", lambda v: num(v,"population")/(num(v,"total_area")/100) if num(v,"population") and num(v,"total_area") else None, "人/km2", "2020年人口÷総面積（haをkm2に換算）")
 fill("population_change_rate", lambda v: (num(v,"population")/num(v,"population_2015")-1)*100 if num(v,"population") and num(v,"population_2015") else None, "%", "2020年人口と2015年人口から算出")
 fill("day_night_ratio", lambda v: num(v,"daytime_population")/num(v,"population")*100 if num(v,"daytime_population") is not None and num(v,"population") else None, "%", "昼間人口÷夜間人口（総人口）×100")
