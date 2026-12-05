@@ -276,6 +276,65 @@ def import_ssds_population_and_labor():
     for key, count in saved.items():
         print(f"  imported SSDS {key}: {count}/{len(CITIES)}")
 
+def import_commuting_school_share():
+    """Import the official 2020 Census outbound work/school share by residence municipality."""
+    from io import BytesIO
+    from openpyxl import load_workbook
+    url = "https://www.e-stat.go.jp/stat-search/file-download?statInfId=000032214145&fileKind=0"
+    req = urllib.request.Request(url, headers={"User-Agent":"Mozilla/5.0 municipality-statistics-builder"})
+    try:
+        with urllib.request.urlopen(req, timeout=120) as res:
+            body = res.read()
+        wb = load_workbook(BytesIO(body), read_only=True, data_only=True)
+        ws = wb["e03-00-01"]
+        by_pref_name = {}
+        for city in CITIES:
+            pref = str(city.get("prefectureCode", city.get("prefecture", ""))).zfill(2)
+            by_pref_name[(pref, str(city.get("name", "")).strip())] = city
+        totals = {}
+        outbound = {}
+        for row in ws.iter_rows(min_row=11, values_only=True):
+            if len(row) < 10: continue
+            pref_raw = str(row[2] or "").strip()
+            name_raw = str(row[3] or "").strip()
+            category = str(row[5] or "").strip()
+            try:
+                pref = pref_raw.split("_", 1)[0].zfill(2)
+                name = name_raw.split("_", 1)[1].strip()
+            except (IndexError, AttributeError):
+                continue
+            city = by_pref_name.get((pref, name))
+            if not city: continue
+            code = str(city["code"]).zfill(5)
+            try:
+                value = float(row[9])
+            except (TypeError, ValueError):
+                continue
+            if str(row[4]).strip() == "1" and category.startswith("0_総数"):
+                totals[code] = value
+            elif str(row[4]).strip() == "2" and category.startswith("02_他市区町村で従業・通学"):
+                outbound[code] = value
+        saved = 0
+        for code, total in totals.items():
+            out_count = outbound.get(code)
+            city = BY_CODE.get(code)
+            if city is None or out_count is None or total <= 0: continue
+            city["values"]["out_commuting_share"] = round(out_count / total * 100, 4)
+            city["values"]["out_commuting_school_count"] = out_count
+            city["values"]["all_work_school_count"] = total
+            city.setdefault("sources", {})["out_commuting_share"] = {
+                "source":"総務省統計局・令和2年国勢調査 従業地・通学地による人口・就業状態等集計 第3表",
+                "year":2020,
+                "numerator":"他市区町村で従業・通学する者（15歳未満通学者を含む）",
+                "denominator":"常住地による総数（従業・通学者）",
+                "calculation":"他市区町村で従業・通学する者÷常住地による総数×100"
+            }
+            saved += 1
+        wb.close()
+        print(f"  imported out_commuting_share: {saved}/{len(CITIES)}")
+    except Exception as e:
+        print("  commuting/school import error:", repr(e))
+
 def import_average_age_2020():
     """Import mean age directly from the official 2020 Population Census table 2-5."""
     from io import BytesIO
@@ -372,6 +431,7 @@ def import_life_expectancy():
         print("  life-table import error:", repr(e))
 
 
+import_commuting_school_share()
 import_average_age_2020()
 import_life_expectancy()
 import_ssds_population_and_labor()
