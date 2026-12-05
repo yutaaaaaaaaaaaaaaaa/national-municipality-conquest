@@ -202,9 +202,10 @@ $("run").addEventListener("click",async()=>{
  const RETRY_AUX_KEYS=new Set(["working_age_population","elderly_population"]);
  for(const key of RETRY_AUX_KEYS){for(const city of cities){if(city.values) delete city.values[key];}}
  for(const a of AUX_FIELDS){
-  const hasValues=cities.some(x=>x.values?.[a.key]!==null && x.values?.[a.key]!==undefined && x.values?.[a.key]!=="" && Number.isFinite(Number(x.values[a.key])));
-  if(!RETRY_AUX_KEYS.has(a.key) && hasValues){auxResults[a.key]="取得済み（既存データを保持）";continue;}
-  if(hasValues){auxResults[a.key]="既存データあり";continue;}
+  const hasValue=city=>city.values?.[a.key]!==null && city.values?.[a.key]!==undefined && city.values?.[a.key]!=="" && Number.isFinite(Number(city.values[a.key]));
+  const existingCount=cities.filter(hasValue).length;
+  const missingCount=cities.length-existingCount;
+  if(missingCount===0){auxResults[a.key]=`全国分取得済み（${existingCount}/${cities.length}地域）`;continue;}
   try{
    const ind=await findIndicator({terms:a.terms,times:a.times});
    if(!ind){auxResults[a.key]="指標が見つからない";continue;}
@@ -214,9 +215,10 @@ $("run").addEventListener("click",async()=>{
    let matched=0;
    for(const [raw,value] of Object.entries(vals)){
     const city=codeMap.get(raw.padStart(5,"0"));
-    if(city){city.values[a.key]=value;matched++}
+    if(city && !hasValue(city)){city.values[a.key]=value;matched++}
    }
-   auxResults[a.key]=matched?`取得：${matched}地域 / ${used} / ${ind.name}`:"地域コード不一致";
+   const finalCount=cities.filter(hasValue).length;
+   auxResults[a.key]=matched?`追加取得：${matched}地域 / 全国合計 ${finalCount}/${cities.length}地域 / ${used} / ${ind.name}`:`追加取得なし（全国合計 ${finalCount}/${cities.length}地域）。地域コードまたは対象年を確認`;
    report.push({key:a.key,status:"計算用基礎値を取得",time:used,matchedRegions:matched,indicatorName:ind.name});
   }catch(e){auxResults[a.key]="取得エラー："+e.message;report.push({key:a.key,status:"補助データ取得エラー",error:e.message})}
  }
