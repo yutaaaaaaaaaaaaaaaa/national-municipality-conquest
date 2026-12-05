@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Build official municipality statistics from the Statistics Dashboard API."""
-import json, time, urllib.parse, urllib.request
+import json, time, re, urllib.parse, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
