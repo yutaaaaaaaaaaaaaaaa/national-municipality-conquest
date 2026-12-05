@@ -17,7 +17,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#101828;color:#e6edf7
 small{color:#687386}label{display:block;margin:10px 0}
 </style>
 </head>
-<body><div class="wrap">
+<body><div style="font-size:12px;text-align:center;padding:6px;background:#e8f1ff;color:#174ea6;font-weight:700">データ統合ツール 2026-12-05-build-0910（指標名の最終検証あり）</div><div class="wrap">
 <h1>全国市区町村・19項目データ統合ツール</h1>
 <p>人口JSONまたは既存の統合JSONを読み込み、取得済みデータを保持したまま未取得項目を追加します。</p>
 <div class="panel">
@@ -53,7 +53,7 @@ const FIELDS=[
 {key:"average_age",name:"平均年齢",terms:["平均年齢"],times:["2020CY00","2015CY00"]},
 {key:"unemployment_rate",name:"完全失業率",terms:["完全失業率","失業率"],times:["2020CY00","2015CY00"]},
 {key:"life_expectancy",name:"平均寿命",terms:["平均寿命"],times:["2020CY00","2015CY00"]},
-{key:"foreign_resident_share",name:"外国人住民割合",terms:["外国人人口割合","外国人住民割合","外国人人口","外国人住民"],times:["2020CY00","2015CY00"]},
+{key:"foreign_resident_share",name:"外国人住民割合",terms:["外国人人口割合","外国人住民割合"],times:["2020CY00","2015CY00"]},
 {key:"fiscal_strength_index",name:"財政力指数",terms:["財政力指数","財政力"],times:["2024FY00","2023FY00","2022FY00","2021FY00","2020FY00","2024CY00","2023CY00","2022CY00","2021CY00","2020CY00"]},
 {key:"working_age_share",name:"生産年齢人口比率",terms:["生産年齢人口割合","生産年齢人口比率","生産年齢人口"],times:["2020CY00","2015CY00"]},
 {key:"elderly_share",name:"65歳以上人口割合",terms:["老年人口割合","65歳以上人口割合","老年人口"],times:["2020CY00","2015CY00"]},
@@ -157,7 +157,11 @@ $("run").addEventListener("click",async()=>{
    if(f.key==="population"&&cities.some(c=>Number.isFinite(c.values.population))){addItem(f,"既存の人口JSONを使用","good");report.push({key:f.key,status:"既存人口データ",year:base.time||"2020"});done++;$("bar").style.width=(done/19*100)+"%";continue}
    setProgress(f.name+" の公式指標を検索中…");
    const ind=await findIndicator(f);
-   if(!ind){addItem(f,"指定した検索語・対象年で市区町村・年次データを確認できませんでした","warn");report.push({key:f.key,status:"指標未特定"});done++;$("bar").style.width=(done/19*100)+"%";continue}
+   if(!ind || !indicatorMatchesField(f,ind.name)){
+    addItem(f,"指標名が項目の定義と一致しないため採用しません","warn");
+    report.push({key:f.key,status:"指標名不一致",indicatorName:ind?.name||null});
+    done++;$("bar").style.width=(done/19*100)+"%";continue;
+   }
    let vals=null,usedTime="",lastApiError="";
    for(const time of f.times){
     try{const v=await fetchAtTime(ind,time);if(Object.keys(v).length){vals=v;usedTime=time;break}}
