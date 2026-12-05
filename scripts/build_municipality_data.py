@@ -291,13 +291,17 @@ def import_average_age_2020():
         col_avg = next(i for i, v in enumerate(header) if str(v).strip() == "平均年齢")
         id_header = next(ws.iter_rows(min_row=12, max_row=12, values_only=True))
         col_code = next(i for i, v in enumerate(id_header) if str(v).strip() == "2020年_地域コード")
-        saved = 0
+        saved_codes = set()
         for row in ws.iter_rows(min_row=13, values_only=True):
             if str(row[0]).strip() != "0_国籍総数" or str(row[1]).strip() != "0_総数":
                 continue
             raw_code = str(row[col_code]).strip()
-            if not raw_code.isdigit(): continue
+            old_code = str(row[4]).strip()
+            # Keep only the current 2020 municipality row, not the historical 2000-boundary rows.
+            if not raw_code.isdigit() or old_code != raw_code or str(row[2]).strip() != "2":
+                continue
             code = raw_code.zfill(5)
+            if code in saved_codes: continue
             city = BY_CODE.get(code)
             if not city: continue
             try:
@@ -308,11 +312,12 @@ def import_average_age_2020():
                     "source":"総務省統計局・令和2年国勢調査 人口等基本集計 表2-5",
                     "year":2020,
                     "indicator":"平均年齢（国籍総数・男女総数）",
-                    "note":"年齢不詳を除いて算出"
+                    "note":"年齢不詳を除いて算出。2020年市区町村境域の行のみ採用"
                 }
-                saved += 1
+                saved_codes.add(code)
             except (TypeError, ValueError):
                 pass
+        saved = len(saved_codes)
         wb.close()
         print(f"  imported average_age: {saved}/{len(CITIES)}")
     except Exception as e:
