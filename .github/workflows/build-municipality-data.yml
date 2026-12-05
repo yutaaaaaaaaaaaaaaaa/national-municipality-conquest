@@ -19,7 +19,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install Excel reader
-        run: pip install openpyxl
+        run: pip install openpyxl xlrd
       - name: Inspect official municipal workbooks
         run: python scripts/probe_official_xlsx.py
       - name: Build municipality statistics
