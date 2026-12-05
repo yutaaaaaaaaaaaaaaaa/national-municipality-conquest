@@ -355,9 +355,9 @@ def import_average_age_2020():
             if str(row[0]).strip() != "0_国籍総数" or str(row[1]).strip() != "0_総数":
                 continue
             raw_code = str(row[col_code]).strip()
-            old_code = str(row[4]).strip()
-            # Keep only the current 2020 municipality row, not the historical 2000-boundary rows.
-            if not raw_code.isdigit() or str(row[5]).strip() or str(row[2]).strip() != "2":
+            # The current 2020 municipality row has no historical 2000-region name in column 6.
+            old_region_name = row[5]
+            if not raw_code.isdigit() or (old_region_name is not None and str(old_region_name).strip()) or str(row[2]).strip() != "2":
                 continue
             code = raw_code.zfill(5)
             if code in saved_codes: continue
