@@ -28,6 +28,10 @@ for label, stat_id in FILES.items():
                     for ri,row in enumerate(ws.iter_rows(min_row=11,values_only=True),11):
                         if str(row[1]).strip() == "34212":
                             print("FLOW_EAST_HIROSHIMA",ri," | ".join("" if x is None else str(x) for x in row))
+                elif label == "census_average_age_2020":
+                    for ri,row in enumerate(ws.iter_rows(min_row=13,values_only=True),13):
+                        if str(row[7]).strip() == "34212":
+                            print("AGE_EAST_HIROSHIMA",ri,"ident",row[2],"old_code",row[4],"old_name",row[5],"new_code",row[7],"new_name",row[8],"avg",row[118])
                 else:
                     for ri,row in enumerate(ws.iter_rows(values_only=True),1):
                         line=" | ".join("" if x is None else str(x) for x in row)
