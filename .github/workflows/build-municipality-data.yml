@@ -1,9 +1,13 @@
 name: Build official municipality data
+concurrency:
+  group: municipality-data-build
+  cancel-in-progress: false
 on:
   push:
     branches: [main]
     paths:
       - "scripts/build_municipality_data.py"
+      - "scripts/probe_official_xlsx.py"
       - "data/population.json"
       - "data/criteria.json"
       - ".github/workflows/build-municipality-data.yml"
@@ -34,4 +38,15 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/cities.json
           git commit -m "Build official municipality statistics"
-          git push
+          for attempt in 1 2 3; do
+            git pull --rebase origin main && git push && exit 0
+            git rebase --abort || true
+            sleep 3
+            git fetch origin main
+            git reset --hard origin/main
+            python scripts/build_municipality_data.py
+            git add data/cities.json
+            git commit -m "Build official municipality statistics (retry $attempt)"
+          done
+          echo "Could not push generated data after 3 attempts."
+          exit 1
