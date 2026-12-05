@@ -197,8 +197,12 @@ $("run").addEventListener("click",async()=>{
   {key:"population_2015",terms:["総人口"],times:["2015CY00"]}
  ];
  const auxResults={};
+ // ユーザー確認済み：15～64歳人口・65歳以上人口は取得済み。入力JSONの値を保持し、再取得で上書きしない。
+ const CONFIRMED_AUX_KEYS=new Set(["working_age_population","elderly_population"]);
  for(const a of AUX_FIELDS){
-  if(cities.some(x=>Number.isFinite(Number(x.values?.[a.key])))){auxResults[a.key]="既存データあり";continue;}
+  const hasValues=cities.some(x=>x.values?.[a.key]!==null && x.values?.[a.key]!==undefined && x.values?.[a.key]!=="" && Number.isFinite(Number(x.values[a.key])));
+  if(CONFIRMED_AUX_KEYS.has(a.key) && hasValues){auxResults[a.key]="取得済み（既存データを保持・再取得なし）";continue;}
+  if(hasValues){auxResults[a.key]="既存データあり";continue;}
   try{
    const ind=await findIndicator({terms:a.terms,times:a.times});
    if(!ind){auxResults[a.key]="指標が見つからない";continue;}
