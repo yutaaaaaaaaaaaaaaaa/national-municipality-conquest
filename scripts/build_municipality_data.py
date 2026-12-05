@@ -74,22 +74,23 @@ def matches(key, name):
       "university_students": ("大学在学者数", "大学学生数", "大学生数"),
     }
     if key == "business_establishments":
-        return ("事業所" in n and ("数" in n or "民営" in n)) and not any(x in n for x in ("従業者", "密度"))
+        return (("民営事業所数" in n or "全産業事業所数" in n or "事業所数（総数）" in n or "事業所数(総数)" in n)
+                and not any(x in n for x in ("製造業", "卸売", "小売", "建設業", "産業大分類", "産業中分類", "従業者", "密度", "人口当たり")))
     if key == "fiscal_strength_index": return "財政力指数" in n
     if key == "manufacturing_shipments": return "製造品出荷額" in n
     if key == "average_age": return any(x in n for x in rules[key])
     if key == "life_expectancy": return "平均寿命" in n or "市区町村別生命表" in n
-    if key == "housing_starts": return "新設住宅着工" in n and "戸数" in n
+    if key == "housing_starts": return ("新設住宅着工" in n and "戸数" in n and any(x in n for x in ("総数", "総戸数", "総計")) and not any(x in n for x in ("持家", "貸家", "給与住宅", "分譲住宅")))
     if key == "university_students": return any(x in n for x in rules[key])
     if key == "total_area": return "総面積" in n and not any(x in n for x in ("可住地", "森林"))
     if key == "foreign_population": return "外国人人口" in n and not any(x in n for x in ("割合", "比率"))
-    if key == "working_age_population": return ("15～64歳人口" in n or "15-64歳人口" in n or "生産年齢人口" in n) and "割合" not in n and "比率" not in n
-    if key == "elderly_population": return ("65歳以上人口" in n or "老年人口" in n) and "割合" not in n and "比率" not in n
+    if key == "working_age_population": return (("15～64歳人口" in n or "15-64歳人口" in n or "15歳～64歳人口" in n or "生産年齢人口" in n) and not any(x in n for x in ("割合", "比率", "構成比", "率", "人口10万人当たり")))
+    if key == "elderly_population": return (("65歳以上人口" in n or "老年人口" in n) and not any(x in n for x in ("施設", "人口10万人当たり", "人口千人当たり", "割合", "比率", "構成比", "率")))
     if key == "daytime_population": return "昼間人口" in n and "比率" not in n
     if key == "labor_force": return "労働力人口" in n and "率" not in n
     if key == "unemployed_count": return "完全失業者数" in n or "失業者数" in n
     if key == "employed_count": return "就業者数" in n and "第三次産業" not in n
-    if key == "tertiary_workers": return ("第三次産業就業者数" in n or "第3次産業就業者数" in n)
+    if key == "tertiary_workers": return (("第三次産業就業者数" in n or "第3次産業就業者数" in n) and not any(x in n for x in ("割合", "比率", "構成比", "率", "人口当たり")))
     if key == "commuters_out": return ("他市区町村への通勤者数" in n or "他市町村への通勤者数" in n)
     if key == "taxable_income_total": return "課税対象所得" in n and "一人当たり" not in n and "一人あたり" not in n
     if key == "taxpayer_count": return "納税義務者数" in n
@@ -104,7 +105,10 @@ def find_data(key, terms, years, preferred_cycle=None):
         except Exception as e:
             print(f"  metadata error {term}: {e}")
             continue
-        for c in classes(meta):
+        candidates = classes(meta)
+        if key in ("business_establishments", "working_age_population", "elderly_population", "tertiary_workers", "housing_starts", "university_students", "average_age"):
+            print(f"  candidates {key}/{term}: " + " | ".join(str(x.get("@name", "")) for x in candidates[:35]))
+        for c in candidates:
             code = c.get("@code")
             name = c.get("@name", "")
             if not code or not matches(key, name): continue
@@ -149,6 +153,12 @@ def put_aux(key, terms, years):
             city.setdefault("sources", {})[key] = {"source":"総務省統計ダッシュボードAPI","indicator":found["name"],"indicator_code":found["code"],"year":found["year"]}
             count += 1
     print(f"  saved aux {key}: {count}/{len(CITIES)}")
+
+# Always rebuild from the population-only base. Clear stale or misclassified outputs.
+for c in CITIES:
+    for k in ("business_establishments", "average_age", "life_expectancy", "working_age_share", "elderly_share", "tertiary_industry_share", "university_students_per_10k", "out_commuting_share", "housing_starts_per_1k", "population_density", "taxable_income_per_capita"):
+        c["values"].pop(k, None)
+        c.get("sources", {}).pop(k, None)
 
 # Retain existing user-confirmed values; only fill missing cells.
 put_direct("business_establishments", ["民営事業所数","事業所数"], [2021,2016], "事業所")
@@ -195,7 +205,7 @@ def num(v,k):
     try: return float(v[k])
     except (KeyError,TypeError,ValueError): return None
 
-fill("population_density", lambda v: num(v,"population")/num(v,"total_area") if num(v,"population") and num(v,"total_area") else None, "人/km2", "2020年人口÷取得済み総面積")
+fill("population_density", lambda v: num(v,"population")/(num(v,"total_area")/100) if num(v,"population") and num(v,"total_area") else None, "人/km2", "2020年人口÷総面積（haをkm2に換算）")
 fill("population_change_rate", lambda v: (num(v,"population")/num(v,"population_2015")-1)*100 if num(v,"population") and num(v,"population_2015") else None, "%", "2020年人口と2015年人口から算出")
 fill("day_night_ratio", lambda v: num(v,"daytime_population")/num(v,"population")*100 if num(v,"daytime_population") is not None and num(v,"population") else None, "%", "昼間人口÷夜間人口（総人口）×100")
 fill("foreign_resident_share", lambda v: num(v,"foreign_population")/num(v,"population")*100 if num(v,"foreign_population") is not None and num(v,"population") else None, "%", "外国人人口÷総人口×100")
@@ -205,7 +215,7 @@ fill("unemployment_rate", lambda v: num(v,"unemployed_count")/num(v,"labor_force
 fill("tertiary_industry_share", lambda v: num(v,"tertiary_workers")/num(v,"employed_count")*100 if num(v,"tertiary_workers") is not None and num(v,"employed_count") else None, "%", "第三次産業就業者数÷就業者数×100")
 fill("university_students_per_10k", lambda v: num(v,"university_students")/num(v,"population")*10000 if num(v,"university_students") is not None and num(v,"population") else None, "人/1万人", "大学在学者数÷総人口×10000")
 fill("population_index_2050", lambda v: num(v,"future_population_2050")/num(v,"population")*100 if num(v,"future_population_2050") is not None and num(v,"population") else None, "指数(2020=100)", "2050年将来推計人口÷2020年人口×100")
-fill("taxable_income_per_capita", lambda v: num(v,"taxable_income_total")*1000/num(v,"taxpayer_count") if num(v,"taxable_income_total") is not None and num(v,"taxpayer_count") else None, "千円", "課税対象所得（百万円）÷納税義務者数×1000")
+fill("taxable_income_per_capita", lambda v: num(v,"taxable_income_total")/num(v,"taxpayer_count") if num(v,"taxable_income_total") is not None and num(v,"taxpayer_count") else None, "千円", "課税対象所得（千円）÷納税義務者数")
 
 # Keep the original 19-item game schema, and expose auxiliary fields only for audit.
 CRITERIA = json.loads((DATA/"criteria.json").read_text(encoding="utf-8"))["criteria"]
