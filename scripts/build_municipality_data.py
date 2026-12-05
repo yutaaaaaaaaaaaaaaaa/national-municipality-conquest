@@ -298,7 +298,7 @@ def import_average_age_2020():
             raw_code = str(row[col_code]).strip()
             old_code = str(row[4]).strip()
             # Keep only the current 2020 municipality row, not the historical 2000-boundary rows.
-            if not raw_code.isdigit() or old_code != raw_code or str(row[2]).strip() != "2":
+            if not raw_code.isdigit() or str(row[5]).strip() or str(row[2]).strip() != "2":
                 continue
             code = raw_code.zfill(5)
             if code in saved_codes: continue
