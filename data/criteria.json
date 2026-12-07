@@ -88,7 +88,7 @@
       "id": "university_students_per_10k",
       "name": "人口1万人あたり大学生数",
       "direction": "higher",
-      "unit": "人"
+      "unit": "人/1万人"
     },
     {
       "id": "out_commuting_share",
@@ -106,7 +106,7 @@
       "id": "housing_starts_per_1k",
       "name": "人口1000人あたり新設住宅着工数",
       "direction": "higher",
-      "unit": "戸"
+      "unit": "戸/1000人"
     },
     {
       "id": "taxable_income_per_capita",
