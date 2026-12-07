@@ -36,8 +36,12 @@
       <h2>選択中の自治体</h2>
       <div id="detail">地図上の自治体を選択してください。</div>
       <button id="captureButton" class="capture" disabled>
-        この自治体を獲得する
+        通常獲得する（隣接自治体）
       </button>
+      <button id="expeditionButton" class="expedition" disabled>
+        遠征で獲得する（離島・海を隔てた自治体）
+      </button>
+      <p class="rule-note">遠征は通常の隣接ルールとは別枠です。各プレイヤーは自分の5ターンに1回、未所有で隣接していない自治体を遠征獲得できます。</p>
       <p id="actionMessage"></p>
     </section>
 
