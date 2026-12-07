@@ -9,6 +9,7 @@ const REQUIRED_STATS = 15; // 19項目中、最低15項目が必要
 const SEARCH_ATTEMPTS = 60;
 
 let map;
+let mapReady = false;
 let municipalityLayer;
 let selectedFeature = null;
 let selectedLayer = null;
@@ -139,6 +140,15 @@ async function loadCities() {
 
   if (cities.length === 0) {
     throw new Error("cities.json に自治体データがありません。");
+  }
+
+  const codes = cities.map(city => String(city.code || "").trim());
+  const uniqueCodes = new Set(codes);
+  if (uniqueCodes.size !== codes.length) {
+    throw new Error("cities.json に重複した自治体コードがあります。");
+  }
+  if (codes.some(code => !/^\\d{5}$/.test(code))) {
+    throw new Error("5桁の自治体コードではないデータがあります。");
   }
 
   calculateCityScores();
@@ -420,6 +430,11 @@ function createBalancedSetup() {
 }
 
 function autoSetup() {
+  if (!mapReady) {
+    $("mapStatus").textContent =
+      "地図境界を読み込めていないため、初期配置を開始できません。";
+    return;
+  }
   if (setupComplete || Object.keys(owners).length > 0) return;
 
   try {
@@ -554,10 +569,9 @@ function captureSelected() {
 // ---------- 地図読み込み ----------
 
 async function loadMap() {
+  mapReady = false;
   if (!window.L || !window.turf) {
-    $("mapStatus").textContent =
-      "地図または隣接判定ライブラリを読み込めませんでした。";
-    return;
+    throw new Error("Leafletまたは隣接判定ライブラリを読み込めませんでした。");
   }
 
   map = L.map("map", {
@@ -614,11 +628,17 @@ async function loadMap() {
       "地図を読み込みました。統計データを確認しています...";
 
     prepareBoundaries();
+    if (Object.keys(featureByKey).length === 0 ||
+        Object.keys(boundaryByKey).length === 0) {
+      throw new Error("自治体境界データを認識できませんでした。");
+    }
+    mapReady = true;
 
     updateScreen();
 
   } catch (error) {
     console.error(error);
+    mapReady = false;
     $("mapStatus").textContent =
       "地図の読み込みに失敗しました：" + error.message;
   }
@@ -659,12 +679,26 @@ $("resetButton").addEventListener("click", () => {
 async function startGame() {
   loadGame();
 
-  // 先に地図を読み込む
-  await loadMap();
+  // 地図境界を先に読み込み、隣接判定が可能な状態を確認する
+  try {
+    await loadMap();
+  } catch (error) {
+    console.error(error);
+    mapReady = false;
+    $("mapStatus").textContent =
+      "地図の読み込みに失敗しました：" + error.message;
+  }
 
   // 統計データは地図とは独立して読み込む
   try {
     await loadCities();
+
+    if (!mapReady) {
+      $("actionMessage").textContent =
+        "統計データは読み込みましたが、地図境界が未読込のためゲーム開始を停止しています。";
+      updateScreen();
+      return;
+    }
 
     if (!setupComplete && Object.keys(owners).length === 0) {
       autoSetup();
