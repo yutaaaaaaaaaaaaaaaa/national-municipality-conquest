@@ -17,6 +17,8 @@ let selectedKey = null;
 
 let owners = {};
 let currentTurn = 0;
+let totalTurns = 0;
+let lastExpeditionTurn = { A: -100000, B: -100000, C: -100000 };
 let setupComplete = false;
 
 let featureByKey = {};
@@ -85,6 +87,8 @@ function saveGame() {
   localStorage.setItem(SAVE_KEY, JSON.stringify({
     owners,
     currentTurn,
+    totalTurns,
+    lastExpeditionTurn,
     setupComplete
   }));
 }
@@ -99,10 +103,18 @@ function loadGame() {
     currentTurn = Number.isInteger(saved.currentTurn)
       ? saved.currentTurn % 3
       : 0;
+    totalTurns = Number.isInteger(saved.totalTurns) ? saved.totalTurns : 0;
+    lastExpeditionTurn = {
+      A: Number.isInteger(saved.lastExpeditionTurn?.A) ? saved.lastExpeditionTurn.A : -100000,
+      B: Number.isInteger(saved.lastExpeditionTurn?.B) ? saved.lastExpeditionTurn.B : -100000,
+      C: Number.isInteger(saved.lastExpeditionTurn?.C) ? saved.lastExpeditionTurn.C : -100000
+    };
     setupComplete = saved.setupComplete === true;
   } catch (error) {
     owners = {};
     currentTurn = 0;
+    totalTurns = 0;
+    lastExpeditionTurn = { A: -100000, B: -100000, C: -100000 };
     setupComplete = false;
   }
 }
@@ -435,6 +447,8 @@ function createBalancedSetup() {
   });
 
   currentTurn = 0;
+  totalTurns = 0;
+  lastExpeditionTurn = { A: -100000, B: -100000, C: -100000 };
   setupComplete = true;
   saveGame();
 
@@ -475,19 +489,26 @@ function autoSetup() {
 
 function canCapture(feature) {
   const key = getKey(feature);
-
   if (!setupComplete || owners[key]) return false;
+  return isAdjacentToPlayer(feature, PLAYERS[currentTurn]);
+}
 
-  return isAdjacentToPlayer(
-    feature,
-    PLAYERS[currentTurn]
-  );
+// 離島・海を隔てた自治体向けの遠征。
+// 通常獲得とは別操作で、各プレイヤーは自分の5ターンに1回利用できる。
+function canExpedition(feature) {
+  if (!setupComplete || !feature) return false;
+  const key = getKey(feature);
+  if (owners[key] || isAdjacentToPlayer(feature, PLAYERS[currentTurn])) return false;
+  const player = PLAYERS[currentTurn];
+  return totalTurns - lastExpeditionTurn[player] >= 15;
 }
 
 function updateDetails() {
   const button = $("captureButton");
+  const expeditionButton = $("expeditionButton");
 
   if (!selectedFeature) {
+    if (expeditionButton) expeditionButton.disabled = true;
     $("detail").textContent =
       "地図上の自治体を選択してください。";
     button.disabled = true;
@@ -506,13 +527,19 @@ function updateDetails() {
     message += " ／ 初期配置の準備中";
   } else if (!owner && isAdjacentToPlayer(selectedFeature, player)) {
     message += " ／ 境界を共有しています";
+  } else if (!owner && isAdjacentToPlayer(selectedFeature, player)) {
+    message += " ／ 通常獲得できます";
+  } else if (!owner && canExpedition(selectedFeature)) {
+    message += " ／ 遠征で獲得できます（離島・海を隔てた地域）";
   } else if (!owner) {
-    message += " ／ 自分の領土と隣接していません";
+    const remaining = Math.max(0, 15 - (totalTurns - lastExpeditionTurn[player]));
+    message += " ／ 通常獲得の隣接条件外。遠征はあと" + Math.ceil(remaining / 3) + "回の自分のターン後";
   }
 
   $("detail").textContent = message;
   button.disabled = !canCapture(selectedFeature);
-  button.textContent = "この自治体を獲得する";
+  button.textContent = "通常獲得する";
+  if (expeditionButton) expeditionButton.disabled = !canExpedition(selectedFeature);
 }
 
 function updateScreen() {
@@ -572,9 +599,33 @@ function captureSelected() {
   }
 
   owners[key] = player;
+  totalTurns++;
   currentTurn = (currentTurn + 1) % 3;
 
   saveGame();
+  updateScreen();
+}
+
+function captureByExpedition() {
+  if (!selectedFeature) return;
+  const key = selectedKey;
+  const player = PLAYERS[currentTurn];
+
+  if (!canExpedition(selectedFeature)) {
+    $("actionMessage").textContent =
+      "遠征は未所有かつ通常隣接していない自治体に限り、各プレイヤー5ターンに1回利用できます。";
+    return;
+  }
+
+  owners[key] = player;
+  lastExpeditionTurn[player] = totalTurns;
+  totalTurns++;
+  currentTurn = (currentTurn + 1) % 3;
+
+  saveGame();
+  $("actionMessage").textContent =
+    player + "が遠征で" + getPrefecture(selectedFeature) + " " +
+    getName(selectedFeature) + "を獲得しました。";
   updateScreen();
 }
 
@@ -663,6 +714,11 @@ $("captureButton").addEventListener(
   captureSelected
 );
 
+$("expeditionButton").addEventListener(
+  "click",
+  captureByExpedition
+);
+
 $("resetButton").addEventListener("click", () => {
   if (!confirm("領土・ターン・初期配置をすべてリセットしますか？")) {
     return;
@@ -670,6 +726,8 @@ $("resetButton").addEventListener("click", () => {
 
   owners = {};
   currentTurn = 0;
+  totalTurns = 0;
+  lastExpeditionTurn = { A: -100000, B: -100000, C: -100000 };
   setupComplete = false;
 
   selectedFeature = null;
