@@ -94,7 +94,8 @@ def matches(key, name):
     if key == "employed_count": return "就業者数" in n and "第三次産業" not in n
     if key == "tertiary_workers": return (("第三次産業就業者数" in n or "第3次産業就業者数" in n) and not any(x in n for x in ("割合", "比率", "構成比", "率", "人口当たり")))
     if key == "commuters_out": return ("他市区町村への通勤者数" in n or "他市町村への通勤者数" in n)
-    if key == "out_commuting_school_count": return ("他市区町村で従業・通学" in n or "他市町村で従業・通学" in n) and "割合" not in n
+    if key == "out_commuting_school_count": return ("他市区町村で従業・通学" in n or "他市町村で従業・通学" in n) and "県内" in n and "割合" not in n
+    if key == "out_commuting_outside_prefecture": return ("他県で従業・通学" in n or "県外で従業・通学" in n) and "割合" not in n
     if key == "all_work_school_count": return ("常住地による総数" in n or "就業者・通学者数（総数）" in n or "従業者・通学者総数" in n) and "他市区町村" not in n
     if key == "taxable_income_total": return "課税対象所得" in n and "一人当たり" not in n and "一人あたり" not in n
     if key == "taxpayer_count": return "納税義務者数" in n
@@ -184,8 +185,8 @@ put_direct("tertiary_industry_share", ["第三次産業就業者割合","第三�
 
 AUX = [
  ("total_area",["総面積"],[2024,2023,2020]),
- ("out_commuting_school_count",["他市区町村で従業・通学"],[2020],),
- ("all_work_school_count",["常住地による総数","就業者・通学者数"],[2020],),
+ ("out_commuting_school_count",["県内他市区町村で従業・通学"],[2020],),
+ ("out_commuting_outside_prefecture",["他県で従業・通学","県外で従業・通学"],[2020],),
  ("foreign_population",["外国人人口"],[2020,2021,2022,2023,2024]),
  ("working_age_population",["15～64歳人口","生産年齢人口"],[2020,2015]),
  ("elderly_population",["65歳以上人口","老年人口"],[2020,2015]),
@@ -500,7 +501,7 @@ fill("working_age_share", lambda v: num(v,"working_age_population")/num(v,"popul
 fill("elderly_share", lambda v: num(v,"elderly_population")/num(v,"population")*100 if num(v,"elderly_population") is not None and num(v,"population") else None, "%", "65歳以上人口÷総人口×100")
 fill("unemployment_rate", lambda v: num(v,"unemployed_count")/num(v,"labor_force")*100 if num(v,"unemployed_count") is not None and num(v,"labor_force") else None, "%", "完全失業者数÷労働力人口×100")
 fill("tertiary_industry_share", lambda v: num(v,"tertiary_workers")/num(v,"employed_count")*100 if num(v,"tertiary_workers") is not None and num(v,"employed_count") else None, "%", "第三次産業就業者数÷就業者数×100")
-fill("out_commuting_share", lambda v: num(v,"out_commuting_school_count")/num(v,"population")*100 if num(v,"out_commuting_school_count") is not None and num(v,"population") else None, "%", "2020年国勢調査の県内他市区町村への流出人口÷2020年総人口×100（人口に対する流出通勤・通学者割合）")
+fill("out_commuting_share", lambda v: (num(v,"out_commuting_school_count")+num(v,"out_commuting_outside_prefecture"))/num(v,"population")*100 if num(v,"out_commuting_school_count") is not None and num(v,"out_commuting_outside_prefecture") is not None and num(v,"population") else None, "%", "2020年国勢調査の県内他市区町村および他県への流出人口合計÷2020年総人口×100")
 fill("university_students_per_10k", lambda v: num(v,"university_students")/num(v,"population")*10000 if num(v,"university_students") is not None and num(v,"population") else None, "人/1万人", "2020年国勢調査の当該自治体在住大学在学者数÷総人口×10000（大学所在地別ではなく居住地ベース）")
 fill("population_index_2050", lambda v: num(v,"future_population_2050")/num(v,"population")*100 if num(v,"future_population_2050") is not None and num(v,"population") else None, "指数(2020=100)", "2050年将来推計人口÷2020年人口×100")
 fill("taxable_income_per_capita", lambda v: num(v,"taxable_income_total")/num(v,"taxpayer_count") if num(v,"taxable_income_total") is not None and num(v,"taxpayer_count") else None, "千円", "課税対象所得（千円）÷納税義務者数")
