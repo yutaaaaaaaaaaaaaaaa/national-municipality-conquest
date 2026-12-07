@@ -651,6 +651,8 @@ async function loadMap() {
 
     municipalityLayer = L.geoJSON(geojson, {
       renderer: L.canvas(),
+      // 統計データと自治体コードが一致する区域だけをゲーム対象にする
+      filter: feature => Number.isFinite(cityScores[getKey(feature)]),
       style: featureStyle,
 
       onEachFeature: (feature, layer) => {
@@ -673,15 +675,16 @@ async function loadMap() {
       map.fitBounds(bounds);
     }
 
-    $("mapStatus").textContent =
-      "地図を読み込みました。統計データを確認しています...";
-
     prepareBoundaries();
     if (Object.keys(featureByKey).length === 0 ||
         Object.keys(boundaryByKey).length === 0) {
       throw new Error("自治体境界データを認識できませんでした。");
     }
     mapReady = true;
+    const matched = Object.keys(featureByKey).length;
+    const unmatched = Math.max(0, cities.length - matched);
+    $("mapStatus").textContent =
+      "地図・統計コード照合完了：" + matched + "自治体をゲーム対象に設定（統計データのみ " + unmatched + "件は境界データと未対応）";
 
     updateScreen();
 
@@ -729,7 +732,18 @@ $("resetButton").addEventListener("click", () => {
 async function startGame() {
   loadGame();
 
-  // 地図境界を先に読み込み、隣接判定が可能な状態を確認する
+  // 先に統計データを読み込み、コードが一致する区域だけ地図に載せる
+  try {
+    await loadCities();
+  } catch (error) {
+    console.error(error);
+    $("mapStatus").textContent = "統計データを読み込めません：" + error.message;
+    $("actionMessage").textContent = "統計データを確認してください。";
+    updateScreen();
+    return;
+  }
+
+  // 統計データと照合できる境界だけを読み込む
   try {
     await loadMap();
   } catch (error) {
@@ -739,16 +753,14 @@ async function startGame() {
       "地図の読み込みに失敗しました：" + error.message;
   }
 
-  // 統計データは地図とは独立して読み込む
-  try {
-    await loadCities();
+  if (!mapReady) {
+    $("actionMessage").textContent =
+      "統計データは読み込みましたが、地図境界が未読込のためゲーム開始を停止しています。";
+    updateScreen();
+    return;
+  }
 
-    if (!mapReady) {
-      $("actionMessage").textContent =
-        "統計データは読み込みましたが、地図境界が未読込のためゲーム開始を停止しています。";
-      updateScreen();
-      return;
-    }
+  try {
 
     if (!setupComplete && Object.keys(owners).length === 0) {
       autoSetup();
