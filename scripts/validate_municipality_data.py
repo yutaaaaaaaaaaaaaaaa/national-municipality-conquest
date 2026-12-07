@@ -19,7 +19,7 @@ if len(cities) != cities_doc.get("metadata", {}).get("municipality_count"):
     errors.append("metadata municipality_count does not match cities array")
 
 codes = [str(city.get("code", "")) for city in cities]
-bad_codes = [code for code in codes if not re.fullmatch(r"\\d{5}", code)]
+bad_codes = [code for code in codes if not re.fullmatch(r"\d{5}", code)]
 if bad_codes:
     errors.append(f"invalid municipality codes: {bad_codes[:10]}")
 duplicates = sorted({code for code in codes if codes.count(code) > 1})
