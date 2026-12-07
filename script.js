@@ -147,7 +147,7 @@ async function loadCities() {
   if (uniqueCodes.size !== codes.length) {
     throw new Error("cities.json に重複した自治体コードがあります。");
   }
-  if (codes.some(code => !/^\\d{5}$/.test(code))) {
+  if (codes.some(code => !/^\d{5}$/.test(code))) {
     throw new Error("5桁の自治体コードではないデータがあります。");
   }
 
