@@ -393,6 +393,36 @@ def import_average_age_2020():
     except Exception as e:
         print("  census average-age import error:", repr(e))
 
+def probe_university_census_table():
+    """Probe the official 2020 Census school-attendance table for municipality-level university enrollment."""
+    from io import BytesIO
+    url = "https://www.e-stat.go.jp/stat-search/file-download?statInfId=000032201235&fileKind=0"
+    req = urllib.request.Request(url, headers={"User-Agent":"Mozilla/5.0 municipality-statistics-builder"})
+    try:
+        with urllib.request.urlopen(req, timeout=120) as res:
+            body = res.read()
+        print("  university census file bytes:", len(body), "signature:", body[:8])
+        if body[:2] == b"PK":
+            from openpyxl import load_workbook
+            wb = load_workbook(BytesIO(body), read_only=True, data_only=True)
+            print("  university census sheets:", wb.sheetnames[:12])
+            for ws in wb.worksheets[:2]:
+                print("  university census sheet", ws.title, "size", ws.max_row, ws.max_column)
+                for row in ws.iter_rows(min_row=1, max_row=min(18, ws.max_row), values_only=True):
+                    print("  university census row:", repr(row[:16]))
+            wb.close()
+        else:
+            import xlrd
+            wb = xlrd.open_workbook(file_contents=body)
+            print("  university census sheets:", wb.sheet_names()[:12])
+            for ws in wb.sheets()[:2]:
+                print("  university census sheet", ws.name, "size", ws.nrows, ws.ncols)
+                for ri in range(min(18, ws.nrows)):
+                    print("  university census row:", repr(ws.row_values(ri)[:16]))
+            wb.release_resources()
+    except Exception as e:
+        print("  university census probe error:", repr(e))
+
 def import_life_expectancy():
     """Import official 2020 municipal life tables; average male/female e0."""
     from io import BytesIO
@@ -443,6 +473,7 @@ def import_life_expectancy():
 
 
 import_average_age_2020()
+probe_university_census_table()
 import_life_expectancy()
 import_ssds_population_and_labor()
 
@@ -457,7 +488,7 @@ fill("working_age_share", lambda v: num(v,"working_age_population")/num(v,"popul
 fill("elderly_share", lambda v: num(v,"elderly_population")/num(v,"population")*100 if num(v,"elderly_population") is not None and num(v,"population") else None, "%", "65歳以上人口÷総人口×100")
 fill("unemployment_rate", lambda v: num(v,"unemployed_count")/num(v,"labor_force")*100 if num(v,"unemployed_count") is not None and num(v,"labor_force") else None, "%", "完全失業者数÷労働力人口×100")
 fill("tertiary_industry_share", lambda v: num(v,"tertiary_workers")/num(v,"employed_count")*100 if num(v,"tertiary_workers") is not None and num(v,"employed_count") else None, "%", "第三次産業就業者数÷就業者数×100")
-fill("out_commuting_share", lambda v: num(v,"out_commuting_school_count")/num(v,"all_work_school_count")*100 if num(v,"out_commuting_school_count") is not None and num(v,"all_work_school_count") else None, "%", "他市区町村で従業・通学する者÷常住地による従業・通学者総数×100")
+fill("out_commuting_share", lambda v: num(v,"out_commuting_school_count")/num(v,"population")*100 if num(v,"out_commuting_school_count") is not None and num(v,"population") else None, "%", "2020年国勢調査の県内他市区町村への流出人口÷2020年総人口×100（人口に対する流出通勤・通学者割合）")
 fill("university_students_per_10k", lambda v: num(v,"university_students")/num(v,"population")*10000 if num(v,"university_students") is not None and num(v,"population") else None, "人/1万人", "大学学生数÷総人口×10000")
 fill("population_index_2050", lambda v: num(v,"future_population_2050")/num(v,"population")*100 if num(v,"future_population_2050") is not None and num(v,"population") else None, "指数(2020=100)", "2050年将来推計人口÷2020年人口×100")
 fill("taxable_income_per_capita", lambda v: num(v,"taxable_income_total")/num(v,"taxpayer_count") if num(v,"taxable_income_total") is not None and num(v,"taxpayer_count") else None, "千円", "課税対象所得（千円）÷納税義務者数")
