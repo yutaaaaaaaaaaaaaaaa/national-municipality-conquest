@@ -22,6 +22,7 @@ let lastExpeditionTurn = { A: -100000, B: -100000, C: -100000 };
 let setupComplete = false;
 
 let featureByKey = {};
+let layerByKey = {};
 let cities = [];
 let criteria = [];
 let cityScores = {};
@@ -670,6 +671,7 @@ async function loadMap() {
       onEachFeature: (feature, layer) => {
         const key = getKey(feature);
         featureByKey[key] = feature;
+        layerByKey[key] = layer;
 
         layer.on("click", () => {
           if (selectedLayer) {
@@ -680,6 +682,23 @@ async function loadMap() {
         });
       }
     }).addTo(map);
+
+    const search = $("municipalitySearch");
+    if (search) {
+      search.innerHTML = '<option value="">自治体名・都道府県から選択</option>';
+      Object.entries(featureByKey)
+        .map(([key, feature]) => ({
+          key,
+          label: getPrefecture(feature) + " " + getName(feature)
+        }))
+        .sort((a, b) => a.label.localeCompare(b.label, "ja"))
+        .forEach(item => {
+          const option = document.createElement("option");
+          option.value = item.key;
+          option.textContent = item.label;
+          search.appendChild(option);
+        });
+    }
 
     const bounds = municipalityLayer.getBounds();
 
@@ -708,6 +727,16 @@ async function loadMap() {
 }
 
 // ---------- ボタン ----------
+
+
+$("municipalitySearch").addEventListener("change", event => {
+  const key = event.target.value;
+  if (!key || !featureByKey[key] || !layerByKey[key]) return;
+  const layer = layerByKey[key];
+  const bounds = layer.getBounds ? layer.getBounds() : null;
+  if (bounds && bounds.isValid()) map.fitBounds(bounds, { maxZoom: 10 });
+  selectMunicipality(featureByKey[key], layer);
+});
 
 $("captureButton").addEventListener(
   "click",
