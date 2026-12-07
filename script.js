@@ -5,7 +5,7 @@ const GEOJSON_URL =
 const SAVE_KEY = "municipality-conquest-game-v4";
 const PLAYERS = ["A", "B", "C"];
 const INITIAL_TERRITORIES = 5;
-const REQUIRED_STATS = 15; // 19項目中、最低15項目が必要
+const REQUIRED_STATS = 1; // 欠測は補完せず、1項目以上の実測値があれば候補に含める
 const SEARCH_ATTEMPTS = 60;
 
 let map;
@@ -18,6 +18,7 @@ let selectedKey = null;
 let owners = {};
 let currentTurn = 0;
 let setupComplete = false;
+let gameFinished = false;
 
 let featureByKey = {};
 let cities = [];
@@ -85,7 +86,8 @@ function saveGame() {
   localStorage.setItem(SAVE_KEY, JSON.stringify({
     owners,
     currentTurn,
-    setupComplete
+    setupComplete,
+    gameFinished
   }));
 }
 
@@ -100,10 +102,12 @@ function loadGame() {
       ? saved.currentTurn % 3
       : 0;
     setupComplete = saved.setupComplete === true;
+    gameFinished = saved.gameFinished === true;
   } catch (error) {
     owners = {};
     currentTurn = 0;
     setupComplete = false;
+    gameFinished = false;
   }
 }
 
@@ -169,11 +173,14 @@ const records = cities.map(city => ({
     const id = criterion.id;
 
     const valid = records
+      .filter(record => {
+        const raw = record.values[id];
+        return raw !== null && raw !== undefined && raw !== "" && Number.isFinite(Number(raw));
+      })
       .map(record => ({
         key: record.key,
         value: Number(record.values[id])
-      }))
-      .filter(item => Number.isFinite(item.value));
+      }));
 
     if (valid.length === 0) continue;
 
@@ -181,16 +188,21 @@ const records = cities.map(city => ({
 
     const denominator = Math.max(1, valid.length - 1);
 
-    valid.forEach((item, index) => {
-      let score = (index / denominator) * 100;
-
-      if (criterion.direction !== "higher") {
-        score = 100 - score;
+    // 同じ値は同順位（平均順位）として扱い、並び順による不公平を防ぐ
+    let start = 0;
+    while (start < valid.length) {
+      let end = start;
+      while (end + 1 < valid.length && valid[end + 1].value === valid[start].value) end++;
+      const averageRank = (start + end) / 2;
+      const percentile = valid.length === 1 ? 50 : (averageRank / denominator) * 100;
+      let score = criterion.direction === "higher" ? percentile : 100 - percentile;
+      for (let index = start; index <= end; index++) {
+        const key = valid[index].key;
+        if (!normalized[key]) normalized[key] = [];
+        normalized[key].push(score);
       }
-
-      if (!normalized[item.key]) normalized[item.key] = [];
-      normalized[item.key].push(score);
-    });
+      start = end + 1;
+    }
   }
 
   for (const record of records) {
@@ -424,6 +436,7 @@ function createBalancedSetup() {
 
   currentTurn = 0;
   setupComplete = true;
+  gameFinished = false;
   saveGame();
 
   return bestSetup.map(team => team.total);
@@ -464,7 +477,7 @@ function autoSetup() {
 function canCapture(feature) {
   const key = getKey(feature);
 
-  if (!setupComplete || owners[key]) return false;
+  if (!setupComplete || gameFinished || owners[key]) return false;
 
   return isAdjacentToPlayer(
     feature,
@@ -474,6 +487,11 @@ function canCapture(feature) {
 
 function updateDetails() {
   const button = $("captureButton");
+  if (gameFinished) {
+    $("detail").textContent = "ゲーム終了：全プレイヤーに獲得可能な自治体がありません。";
+    button.disabled = true;
+    return;
+  }
 
   if (!selectedFeature) {
     $("detail").textContent =
@@ -512,16 +530,20 @@ function updateScreen() {
     C: "#16a34a"
   };
 
-  $("turnDisplay").textContent = setupComplete
-    ? "プレイヤー" + player + "のターン"
-    : "初期配置の準備中";
+  $("turnDisplay").textContent = gameFinished
+    ? "ゲーム終了"
+    : setupComplete
+      ? "プレイヤー" + player + "のターン"
+      : "初期配置の準備中";
 
   $("turnDisplay").style.background =
-    setupComplete ? colors[player] : "#64748b";
+    gameFinished ? "#475569" : setupComplete ? colors[player] : "#64748b";
 
-  $("actionMessage").textContent = setupComplete
-    ? "自分の領土と境界を共有する中立自治体を獲得できます。"
-    : "統計データを読み込み、自動配置を準備しています。";
+  $("actionMessage").textContent = gameFinished
+    ? getFinalResult()
+    : setupComplete
+      ? "自分の領土と境界を共有する中立自治体を獲得できます。"
+      : "統計データを読み込み、自動配置を準備しています。";
 
   $("countA").textContent = countTerritories("A");
   $("countB").textContent = countTerritories("B");
@@ -532,6 +554,33 @@ function updateScreen() {
   }
 
   updateDetails();
+}
+
+function hasLegalCapture(player) {
+  for (const [key, feature] of Object.entries(featureByKey)) {
+    if (!owners[key] && isAdjacentToPlayer(feature, player)) return true;
+  }
+  return false;
+}
+
+function getFinalResult() {
+  const counts = PLAYERS.map(player => ({ player, count: countTerritories(player) }));
+  const max = Math.max(...counts.map(item => item.count));
+  const leaders = counts.filter(item => item.count === max).map(item => "プレイヤー" + item.player);
+  return "最終領土数：" + counts.map(item => item.player + " " + item.count + "自治体").join(" ／ ") + "。" + (leaders.length === 1 ? "勝者：" + leaders[0] : "同率首位：" + leaders.join("・"));
+}
+
+function advanceToNextPlayablePlayer(startOffset = 1) {
+  for (let step = startOffset; step < startOffset + PLAYERS.length; step++) {
+    const next = (currentTurn + step) % PLAYERS.length;
+    if (hasLegalCapture(PLAYERS[next])) {
+      currentTurn = next;
+      gameFinished = false;
+      return true;
+    }
+  }
+  gameFinished = true;
+  return false;
 }
 
 function selectMunicipality(feature, layer) {
@@ -560,7 +609,7 @@ function captureSelected() {
   }
 
   owners[key] = player;
-  currentTurn = (currentTurn + 1) % 3;
+  advanceToNextPlayablePlayer(1);
 
   saveGame();
   updateScreen();
@@ -659,6 +708,7 @@ $("resetButton").addEventListener("click", () => {
   owners = {};
   currentTurn = 0;
   setupComplete = false;
+  gameFinished = false;
 
   selectedFeature = null;
   selectedLayer = null;
@@ -702,6 +752,10 @@ async function startGame() {
 
     if (!setupComplete && Object.keys(owners).length === 0) {
       autoSetup();
+    } else if (setupComplete) {
+      advanceToNextPlayablePlayer(0);
+      saveGame();
+      updateScreen();
     } else {
       updateScreen();
     }
