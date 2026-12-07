@@ -32,17 +32,17 @@ def variants(c):
 def norm(s):
     return str(s or "").replace(" ", "").replace("　", "").replace("（", "(").replace("）", ")").replace("％", "%")
 
-def valid_variant(v, year):
+def valid_variant(v, year, required_rank="4"):
     rank = str(v.get("RegionalRank", {}).get("@code", ""))
     cycle = str(v.get("cycle", {}).get("@code", ""))
     seasonal = str(v.get("IsSeasonal", {}).get("@code", "1"))
     fr = str(v.get("@fromDate", ""))[:4]
     to = str(v.get("@toDate", ""))[:4]
-    return rank == "4" and cycle in ("3", "4") and seasonal == "1" and (not fr or int(fr) <= year) and (not to or int(to) >= year)
+    return rank == str(required_rank) and cycle in ("3", "4") and seasonal == "1" and (not fr or int(fr) <= year) and (not to or int(to) >= year)
 
-def get_values(code, year, cycle):
+def get_values(code, year, cycle, regional_rank="4"):
     obj = api("getData", {"Lang":"JP","IndicatorCode":code,"Time":f"{year}{'FY' if cycle=='4' else 'CY'}00",
-                          "RegionalRank":"4","Cycle":cycle,"IsSeasonalAdjustment":"1",
+                          "RegionalRank":str(regional_rank),"Cycle":cycle,"IsSeasonalAdjustment":"1",
                           "MetaGetFlg":"Y","SectionHeaderFlg":"1"})
     root = obj.get("GET_STATS", {})
     status = str(root.get("RESULT", {}).get("status", "0"))
@@ -83,7 +83,7 @@ def matches(key, name):
     if key == "tertiary_share_direct": return any(x in n for x in ("第三次産業就業者割合", "第三次産業就業者比率", "第3次産業就業者割合", "第3次産業就業者比率"))
     if key == "life_expectancy": return "平均寿命" in n or "市区町村別生命表" in n
     if key == "housing_starts": return ("新設住宅着工" in n and "総戸数" in n and "季調" not in n and "前年" not in n and "前月" not in n)
-    if key == "university_students": return any(x in n for x in rules[key])
+    if key == "university_students": return n == "大学学生数"
     if key == "total_area": return "総面積" in n and not any(x in n for x in ("可住地", "森林"))
     if key == "foreign_population": return "外国人人口" in n and not any(x in n for x in ("割合", "比率"))
     if key == "working_age_population": return (("15～64歳人口" in n or "15-64歳人口" in n or "15歳～64歳人口" in n or "生産年齢人口" in n) and not any(x in n for x in ("割合", "比率", "構成比", "率", "人口10万人当たり")))
@@ -94,13 +94,16 @@ def matches(key, name):
     if key == "employed_count": return "就業者数" in n and "第三次産業" not in n
     if key == "tertiary_workers": return (("第三次産業就業者数" in n or "第3次産業就業者数" in n) and not any(x in n for x in ("割合", "比率", "構成比", "率", "人口当たり")))
     if key == "commuters_out": return ("他市区町村への通勤者数" in n or "他市町村への通勤者数" in n)
+    if key == "out_commuting_school_count": return ("他市区町村で従業・通学" in n or "他市町村で従業・通学" in n) and "割合" not in n
+    if key == "all_work_school_count": return ("常住地による総数" in n or "就業者・通学者数（総数）" in n or "従業者・通学者総数" in n) and "他市区町村" not in n
     if key == "taxable_income_total": return "課税対象所得" in n and "一人当たり" not in n and "一人あたり" not in n
     if key == "taxpayer_count": return "納税義務者数" in n
     if key == "population_2015": return n == "総人口" or n == "総人口(総数)"
     if key == "future_population_2050": return ("将来推計人口" in n or "将来人口" in n) and "指数" not in n
     return False
 
-def find_data(key, terms, years, preferred_cycle=None):
+def find_data(key, terms, years, preferred_cycle=None, regional_ranks=None):
+    regional_ranks = regional_ranks or ["4"]
     for term in terms:
         try:
             meta = api("getIndicatorInfo", {"Lang":"JP","SearchIndicatorWord":term})
@@ -118,12 +121,13 @@ def find_data(key, terms, years, preferred_cycle=None):
                 vv_debug = variants(c)
                 print("  matched metadata", key, name, code, "variants", [(v.get("@fromDate"), v.get("@toDate"), v.get("RegionalRank",{}).get("@code"), v.get("cycle",{}).get("@code")) for v in vv_debug[:8]])
             for year in years:
-                vv = [v for v in variants(c) if valid_variant(v, year)]
+                vv = [v for v in variants(c) if any(valid_variant(v, year, rank) for rank in regional_ranks)]
                 vv.sort(key=lambda v: 0 if str(v.get("cycle",{}).get("@code")) == (preferred_cycle or ("4" if "FY" in str(year) else "3")) else 1)
                 for v in vv:
                     cycle = str(v.get("cycle", {}).get("@code", "3"))
+                    rank = str(v.get("RegionalRank", {}).get("@code", "4"))
                     try:
-                        values = get_values(code, year, cycle)
+                        values = get_values(code, year, cycle, rank)
                         if values:
                             print(f"  found {key}: {name} [{code}] {year}/{cycle}, {len(values)} rows")
                             return {"values":values,"name":name,"code":code,"year":year,"cycle":cycle}
@@ -131,8 +135,8 @@ def find_data(key, terms, years, preferred_cycle=None):
                         print(f"  data error {key}/{year}: {e}")
     return None
 
-def put_direct(key, terms, years, unit):
-    found = find_data(key, terms, years)
+def put_direct(key, terms, years, unit, regional_ranks=None):
+    found = find_data(key, terms, years, regional_ranks=regional_ranks)
     if not found: 
         print(f"  MISSING {key}")
         return
@@ -146,8 +150,8 @@ def put_direct(key, terms, years, unit):
             count += 1
     print(f"  saved {key}: {count}/{len(CITIES)}")
 
-def put_aux(key, terms, years):
-    found = find_data(key, terms, years)
+def put_aux(key, terms, years, regional_ranks=None):
+    found = find_data(key, terms, years, regional_ranks=regional_ranks)
     if not found:
         print(f"  MISSING AUX {key}")
         return
@@ -173,13 +177,15 @@ put_direct("manufacturing_shipments", ["製造品出荷額等"], [2023,2022,2021
 put_direct("average_age", ["平均年齢"], [2020,2015], "歳")
 put_direct("life_expectancy", ["平均寿命"], [2020,2015], "年")
 put_direct("housing_starts", ["新設住宅着工戸数"], [2019], "戸")
-put_direct("university_students", ["大学在学者数","大学学生数","大学生数"], [2023,2022,2021,2020], "人")
+put_direct("university_students", ["大学学生数"], [2024,2023,2022,2021,2020], "人", regional_ranks=["3","4"])
 put_direct("working_age_share", ["生産年齢人口割合","生産年齢人口比率","15～64歳人口割合"], [2020,2015], "%")
 put_direct("elderly_share", ["65歳以上人口割合","65歳以上人口比率","老年人口割合","高齢化率"], [2020,2015], "%")
 put_direct("tertiary_industry_share", ["第三次産業就業者割合","第三次産業就業者比率","第3次産業就業者割合"], [2020,2015], "%")
 
 AUX = [
  ("total_area",["総面積"],[2024,2023,2020]),
+ ("out_commuting_school_count",["他市区町村で従業・通学"],[2020],),
+ ("all_work_school_count",["常住地による総数","就業者・通学者数"],[2020],),
  ("foreign_population",["外国人人口"],[2020,2021,2022,2023,2024]),
  ("working_age_population",["15～64歳人口","生産年齢人口"],[2020,2015]),
  ("elderly_population",["65歳以上人口","老年人口"],[2020,2015]),
@@ -357,7 +363,7 @@ def import_average_age_2020():
         for row in ws.iter_rows(min_row=13, values_only=True):
             if str(row[0]).strip() != "0_国籍総数" or str(row[1]).strip() != "0_総数":
                 continue
-            if str(row[2]).strip() != "2": continue
+            if str(row[2]).strip() not in ("2","3","4"): continue
             raw_code = str(row[col_code]).strip()
             if not raw_code.isdigit(): continue
             code = raw_code.zfill(5)
@@ -436,7 +442,6 @@ def import_life_expectancy():
         print("  life-table import error:", repr(e))
 
 
-import_commuting_school_share()
 import_average_age_2020()
 import_life_expectancy()
 import_ssds_population_and_labor()
@@ -452,7 +457,8 @@ fill("working_age_share", lambda v: num(v,"working_age_population")/num(v,"popul
 fill("elderly_share", lambda v: num(v,"elderly_population")/num(v,"population")*100 if num(v,"elderly_population") is not None and num(v,"population") else None, "%", "65歳以上人口÷総人口×100")
 fill("unemployment_rate", lambda v: num(v,"unemployed_count")/num(v,"labor_force")*100 if num(v,"unemployed_count") is not None and num(v,"labor_force") else None, "%", "完全失業者数÷労働力人口×100")
 fill("tertiary_industry_share", lambda v: num(v,"tertiary_workers")/num(v,"employed_count")*100 if num(v,"tertiary_workers") is not None and num(v,"employed_count") else None, "%", "第三次産業就業者数÷就業者数×100")
-fill("university_students_per_10k", lambda v: num(v,"university_students")/num(v,"population")*10000 if num(v,"university_students") is not None and num(v,"population") else None, "人/1万人", "大学在学者数÷総人口×10000")
+fill("out_commuting_share", lambda v: num(v,"out_commuting_school_count")/num(v,"all_work_school_count")*100 if num(v,"out_commuting_school_count") is not None and num(v,"all_work_school_count") else None, "%", "他市区町村で従業・通学する者÷常住地による従業・通学者総数×100")
+fill("university_students_per_10k", lambda v: num(v,"university_students")/num(v,"population")*10000 if num(v,"university_students") is not None and num(v,"population") else None, "人/1万人", "大学学生数÷総人口×10000")
 fill("population_index_2050", lambda v: num(v,"future_population_2050")/num(v,"population")*100 if num(v,"future_population_2050") is not None and num(v,"population") else None, "指数(2020=100)", "2050年将来推計人口÷2020年人口×100")
 fill("taxable_income_per_capita", lambda v: num(v,"taxable_income_total")/num(v,"taxpayer_count") if num(v,"taxable_income_total") is not None and num(v,"taxpayer_count") else None, "千円", "課税対象所得（千円）÷納税義務者数")
 fill("housing_starts_per_1k", lambda v: num(v,"housing_starts")/num(v,"population")*1000 if num(v,"housing_starts") is not None and num(v,"population") else None, "戸/1000人", "新設住宅着工総戸数÷人口×1000")
