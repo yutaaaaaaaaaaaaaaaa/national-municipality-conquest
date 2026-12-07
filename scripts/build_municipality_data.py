@@ -320,9 +320,10 @@ def import_commuting_school_share():
                 value = float(row[9])
             except (TypeError, ValueError):
                 continue
-            if str(row[4]).strip() == "1" and category.startswith("0_総数"):
+            residence_type = str(row[4]).strip().split("_", 1)[0]
+            if residence_type == "1" and category.startswith("0_総数"):
                 totals[code] = value
-            elif str(row[4]).strip() == "2" and category.startswith("02_他市区町村で従業・通学"):
+            elif residence_type == "2" and category.startswith("02_他市区町村で従業・通学"):
                 outbound[code] = value
         saved = 0
         for code, total in totals.items():
@@ -489,6 +490,7 @@ import_average_age_2020()
 import_university_students_2020()
 import_life_expectancy()
 import_ssds_population_and_labor()
+import_commuting_school_share()
 
 fill("population_density", lambda v: num(v,"population")/(num(v,"total_area")/100) if num(v,"population") and num(v,"total_area") else None, "人/km2", "2020年人口÷総面積（haをkm2に換算）")
 fill("population_change_rate", lambda v: (num(v,"population")/num(v,"population_2015")-1)*100 if num(v,"population") and num(v,"population_2015") else None, "%", "2020年人口と2015年人口から算出")
@@ -501,7 +503,7 @@ fill("working_age_share", lambda v: num(v,"working_age_population")/num(v,"popul
 fill("elderly_share", lambda v: num(v,"elderly_population")/num(v,"population")*100 if num(v,"elderly_population") is not None and num(v,"population") else None, "%", "65歳以上人口÷総人口×100")
 fill("unemployment_rate", lambda v: num(v,"unemployed_count")/num(v,"labor_force")*100 if num(v,"unemployed_count") is not None and num(v,"labor_force") else None, "%", "完全失業者数÷労働力人口×100")
 fill("tertiary_industry_share", lambda v: num(v,"tertiary_workers")/num(v,"employed_count")*100 if num(v,"tertiary_workers") is not None and num(v,"employed_count") else None, "%", "第三次産業就業者数÷就業者数×100")
-fill("out_commuting_share", lambda v: (num(v,"out_commuting_school_count")+num(v,"out_commuting_outside_prefecture"))/num(v,"population")*100 if num(v,"out_commuting_school_count") is not None and num(v,"out_commuting_outside_prefecture") is not None and num(v,"population") else None, "%", "2020年国勢調査の県内他市区町村および他県への流出人口合計÷2020年総人口×100")
+fill("out_commuting_share", lambda v: num(v,"out_commuting_school_count")/num(v,"all_work_school_count")*100 if num(v,"out_commuting_school_count") is not None and num(v,"all_work_school_count") else None, "%", "2020年国勢調査の他市区町村で従業・通学する者÷常住地による従業・通学者総数×100")
 fill("university_students_per_10k", lambda v: num(v,"university_students")/num(v,"population")*10000 if num(v,"university_students") is not None and num(v,"population") else None, "人/1万人", "2020年国勢調査の当該自治体在住大学在学者数÷総人口×10000（大学所在地別ではなく居住地ベース）")
 fill("population_index_2050", lambda v: num(v,"future_population_2050")/num(v,"population")*100 if num(v,"future_population_2050") is not None and num(v,"population") else None, "指数(2020=100)", "2050年将来推計人口÷2020年人口×100")
 fill("taxable_income_per_capita", lambda v: num(v,"taxable_income_total")/num(v,"taxpayer_count") if num(v,"taxable_income_total") is not None and num(v,"taxpayer_count") else None, "千円", "課税対象所得（千円）÷納税義務者数")
@@ -510,6 +512,13 @@ fill("housing_starts_per_1k", lambda v: num(v,"housing_starts")/num(v,"populatio
 # Keep the original 19-item game schema, and expose auxiliary fields only for audit.
 CRITERIA = json.loads((DATA/"criteria.json").read_text(encoding="utf-8"))["criteria"]
 for c in CITIES:
+    c.setdefault("sources", {})["population"] = {
+        "source": BASE.get("source", "総務省統計ダッシュボードAPI"),
+        "indicator": BASE.get("indicatorName", "総人口"),
+        "indicator_code": BASE.get("indicatorCode"),
+        "year": int(str(BASE.get("time", "2020CY00"))[:4]),
+        "unit": "人"
+    }
     c["type"] = "municipality"
     c["prefecture"] = c.get("prefecture", c.get("prefectureCode",""))
     c["id"] = c.get("id") or c["code"]
