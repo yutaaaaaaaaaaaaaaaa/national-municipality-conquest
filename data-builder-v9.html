@@ -17,7 +17,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#101828;color:#e6edf7
 small{color:#687386}label{display:block;margin:10px 0}
 </style>
 </head>
-<body><div style="font-size:12px;text-align:center;padding:6px;background:#e8f1ff;color:#174ea6;font-weight:700">データ統合ツール 2026-12-05-build-0910（指標名の最終検証あり）</div><div class="wrap">
+<body><div style="font-size:12px;text-align:center;padding:6px;background:#e8f1ff;color:#174ea6;font-weight:700">データ統合ツール 2026-12-07-build-1015（実データ検証・空値除外）</div><div class="wrap">
 <h1>全国市区町村・19項目データ統合ツール</h1>
 <p>人口JSONまたは既存の統合JSONを読み込み、取得済みデータを保持したまま未取得項目を追加します。</p>
 <div class="panel">
@@ -93,26 +93,33 @@ function indicatorMatchesField(f,name){
  return true;
 }
 async function findIndicator(f){
+ // 検索結果の先頭を即採用しない。指標名・市区町村区分・年次区分を確認し、
+ // 実際に数値が返る候補だけを採用する。
  for(const term of f.terms){
-  const url=API+"getIndicatorInfo?"+new URLSearchParams({Lang:"JP",SearchIndicatorWord:term});
-  const j=await getJSON(url);const err=resultError(j);if(err&& !/正常に終了/.test(err))continue;
-  const classes=metaClasses(j);
-  for(const c of classes){
+  let j;
+  try{
+   const url=API+"getIndicatorInfo?"+new URLSearchParams({Lang:"JP",SearchIndicatorWord:term});
+   j=await getJSON(url);
+  }catch(e){continue}
+  const err=resultError(j);
+  if(err && !/正常に終了/.test(err)) continue;
+  for(const c of metaClasses(j)){
    const code=c["@code"],name=c["@name"]||"";
-   if(!/^\d{19}$/.test(code||""))continue;
-   if(!indicatorMatchesField(f,name))continue;
-   // 注記の有無だけでは除外しない。市区町村・年次・原数値は CLASS で判定する。
+   if(!/^[0-9]{19}$/.test(code||"") || !indicatorMatchesField(f,name)) continue;
    const variants=Array.isArray(c.CLASS)?c.CLASS:(c.CLASS?[c.CLASS]:[]);
    for(const time of f.times){
     const candidates=variants.filter(v=>variantSupports(v,time));
-    if(candidates.length){
-     const wanted=String(time).includes("FY")?"4":"3";
-     candidates.sort((a,b)=>{
-      const ac=String(a?.cycle?.["@code"]||""),bc=String(b?.cycle?.["@code"]||"");
-      return (ac===wanted?0:1)-(bc===wanted?0:1);
-     });
-     const variant=candidates[0];
-     return {code,name,variant,cycle:String(variant.cycle["@code"]),timeHint:time};
+    const wanted=String(time).includes("FY")?"4":"3";
+    candidates.sort((a,b)=>{
+     const ac=String(a?.cycle?.["@code"]||""),bc=String(b?.cycle?.["@code"]||"");
+     return (ac===wanted?0:1)-(bc===wanted?0:1);
+    });
+    for(const variant of candidates){
+     const candidate={code,name,variant,cycle:String(variant.cycle["@code"]),timeHint:time};
+     try{
+      const values=await fetchAtTime(candidate,time);
+      if(Object.keys(values).length) return {...candidate,values,usedTime:time};
+     }catch(e){}
     }
    }
   }
@@ -120,7 +127,7 @@ async function findIndicator(f){
  return null;
 }
 function dataObjects(j){const x=j?.GET_STATS?.STATISTICAL_DATA?.DATA_INF?.DATA_OBJ;if(!x)return [];return Array.isArray(x)?x:[x]}
-function valuesByRegion(j){const out={};for(const o of dataObjects(j)){const v=o.VALUE||{};const code=String(v["@regionCode"]||"");const n=Number(v["$"]);if(code&&Number.isFinite(n))out[code]=n;}return out}
+function valuesByRegion(j){const out={};for(const o of dataObjects(j)){const v=o.VALUE||{};const code=String(v["@regionCode"]||"");const raw=v["$"];if(raw===null||raw===undefined||String(raw).trim()==="")continue;const n=Number(raw);if(code&&Number.isFinite(n))out[code]=n;}return out}
 async function fetchAtTime(indicator,time){
  const params={Lang:"JP",IndicatorCode:indicator.code,Time:time,RegionalRank:"4",Cycle:indicator.cycle||"3",IsSeasonalAdjustment:"1",MetaGetFlg:"Y",SectionHeaderFlg:"1"};
  const j=await getJSON(API+"getData?"+new URLSearchParams(params));
@@ -162,10 +169,12 @@ $("run").addEventListener("click",async()=>{
     report.push({key:f.key,status:"指標名不一致",indicatorName:ind?.name||null});
     done++;$("bar").style.width=(done/19*100)+"%";continue;
    }
-   let vals=null,usedTime="",lastApiError="";
-   for(const time of f.times){
-    try{const v=await fetchAtTime(ind,time);if(Object.keys(v).length){vals=v;usedTime=time;break}}
-    catch(err){lastApiError=err.message||String(err)}
+   let vals=ind.values||null,usedTime=ind.usedTime||"",lastApiError="";
+   if(!vals){
+    for(const time of f.times){
+     try{const v=await fetchAtTime(ind,time);if(Object.keys(v).length){vals=v;usedTime=time;break}}
+     catch(err){lastApiError=err.message||String(err)}
+    }
    }
    if(!vals){const detail=lastApiError?(" API応答: "+lastApiError):"";
     addItem(f,"指標「"+ind.name+"」は見つかりましたが、候補年の値がありません。"+detail,"warn");
@@ -200,8 +209,8 @@ $("run").addEventListener("click",async()=>{
   try{
    const ind=await findIndicator({terms:a.terms,times:a.times});
    if(!ind) continue;
-   let vals=null,used="";
-   for(const time of a.times){try{const v=await fetchAtTime(ind,time);if(Object.keys(v).length){vals=v;used=time;break}}catch(e){}}
+   let vals=ind.values||null,used=ind.usedTime||"";
+   if(!vals) for(const time of a.times){try{const v=await fetchAtTime(ind,time);if(Object.keys(v).length){vals=v;used=time;break}}catch(e){}}
    if(!vals) continue;
    let matched=0;
    for(const [raw,value] of Object.entries(vals)){
