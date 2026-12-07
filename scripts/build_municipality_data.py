@@ -363,7 +363,6 @@ def import_average_age_2020():
         for row in ws.iter_rows(min_row=13, values_only=True):
             if str(row[0]).strip() != "0_国籍総数" or str(row[1]).strip() != "0_総数":
                 continue
-            if str(row[2]).strip() not in ("2","3","4"): continue
             raw_code = str(row[col_code]).strip()
             if not raw_code.isdigit(): continue
             code = raw_code.zfill(5)
@@ -393,35 +392,48 @@ def import_average_age_2020():
     except Exception as e:
         print("  census average-age import error:", repr(e))
 
-def probe_university_census_table():
-    """Probe the official 2020 Census school-attendance table for municipality-level university enrollment."""
+def import_university_students_2020():
+    """Import resident university students from 2020 Census table 15-3, by municipality."""
     from io import BytesIO
+    from openpyxl import load_workbook
     url = "https://www.e-stat.go.jp/stat-search/file-download?statInfId=000032201235&fileKind=0"
     req = urllib.request.Request(url, headers={"User-Agent":"Mozilla/5.0 municipality-statistics-builder"})
     try:
         with urllib.request.urlopen(req, timeout=120) as res:
             body = res.read()
-        print("  university census file bytes:", len(body), "signature:", body[:8])
-        if body[:2] == b"PK":
-            from openpyxl import load_workbook
-            wb = load_workbook(BytesIO(body), read_only=True, data_only=True)
-            print("  university census sheets:", wb.sheetnames[:12])
-            for ws in wb.worksheets[:2]:
-                print("  university census sheet", ws.title, "size", ws.max_row, ws.max_column)
-                for row in ws.iter_rows(min_row=1, max_row=min(18, ws.max_row), values_only=True):
-                    print("  university census row:", repr(row[:16]))
-            wb.close()
-        else:
-            import xlrd
-            wb = xlrd.open_workbook(file_contents=body)
-            print("  university census sheets:", wb.sheet_names()[:12])
-            for ws in wb.sheets()[:2]:
-                print("  university census sheet", ws.name, "size", ws.nrows, ws.ncols)
-                for ri in range(min(18, ws.nrows)):
-                    print("  university census row:", repr(ws.row_values(ri)[:16]))
-            wb.release_resources()
+        wb = load_workbook(BytesIO(body), read_only=True, data_only=True)
+        ws = wb["c15_03"]
+        saved = 0
+        duplicates = 0
+        seen = set()
+        for row in ws.iter_rows(min_row=10, values_only=True):
+            if len(row) < 10 or str(row[0]).strip() != "0_総数":
+                continue
+            raw_region = str(row[3] or "").strip()
+            code = raw_region.split("_", 1)[0].zfill(5)
+            if code not in BY_CODE:
+                continue
+            try:
+                value = float(row[9])  # (在学者)大学
+            except (TypeError, ValueError):
+                continue
+            if code in seen:
+                duplicates += 1
+                continue
+            seen.add(code)
+            city = BY_CODE[code]
+            city["values"]["university_students"] = value
+            city.setdefault("sources", {})["university_students"] = {
+                "source":"総務省統計局・令和2年国勢調査 就業状態等基本集計 第15-3表",
+                "year":2020,
+                "indicator":"在学者（大学）",
+                "definition":"当該自治体に常住する大学在学者数（大学所在地別ではない）"
+            }
+            saved += 1
+        wb.close()
+        print(f"  imported university_students: {saved}/{len(CITIES)}; duplicate rows skipped={duplicates}")
     except Exception as e:
-        print("  university census probe error:", repr(e))
+        print("  university census import error:", repr(e))
 
 def import_life_expectancy():
     """Import official 2020 municipal life tables; average male/female e0."""
@@ -473,7 +485,7 @@ def import_life_expectancy():
 
 
 import_average_age_2020()
-probe_university_census_table()
+import_university_students_2020()
 import_life_expectancy()
 import_ssds_population_and_labor()
 
@@ -489,7 +501,7 @@ fill("elderly_share", lambda v: num(v,"elderly_population")/num(v,"population")*
 fill("unemployment_rate", lambda v: num(v,"unemployed_count")/num(v,"labor_force")*100 if num(v,"unemployed_count") is not None and num(v,"labor_force") else None, "%", "完全失業者数÷労働力人口×100")
 fill("tertiary_industry_share", lambda v: num(v,"tertiary_workers")/num(v,"employed_count")*100 if num(v,"tertiary_workers") is not None and num(v,"employed_count") else None, "%", "第三次産業就業者数÷就業者数×100")
 fill("out_commuting_share", lambda v: num(v,"out_commuting_school_count")/num(v,"population")*100 if num(v,"out_commuting_school_count") is not None and num(v,"population") else None, "%", "2020年国勢調査の県内他市区町村への流出人口÷2020年総人口×100（人口に対する流出通勤・通学者割合）")
-fill("university_students_per_10k", lambda v: num(v,"university_students")/num(v,"population")*10000 if num(v,"university_students") is not None and num(v,"population") else None, "人/1万人", "大学学生数÷総人口×10000")
+fill("university_students_per_10k", lambda v: num(v,"university_students")/num(v,"population")*10000 if num(v,"university_students") is not None and num(v,"population") else None, "人/1万人", "2020年国勢調査の当該自治体在住大学在学者数÷総人口×10000（大学所在地別ではなく居住地ベース）")
 fill("population_index_2050", lambda v: num(v,"future_population_2050")/num(v,"population")*100 if num(v,"future_population_2050") is not None and num(v,"population") else None, "指数(2020=100)", "2050年将来推計人口÷2020年人口×100")
 fill("taxable_income_per_capita", lambda v: num(v,"taxable_income_total")/num(v,"taxpayer_count") if num(v,"taxable_income_total") is not None and num(v,"taxpayer_count") else None, "千円", "課税対象所得（千円）÷納税義務者数")
 fill("housing_starts_per_1k", lambda v: num(v,"housing_starts")/num(v,"population")*1000 if num(v,"housing_starts") is not None and num(v,"population") else None, "戸/1000人", "新設住宅着工総戸数÷人口×1000")
