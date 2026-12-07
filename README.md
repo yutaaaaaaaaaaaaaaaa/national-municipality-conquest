@@ -5,6 +5,9 @@ GitHub Pagesで動作する、3人用の市区町村領土獲得ゲームです�
 ## 公開ページ
 https://yutaaaaaaaaaaaaaaaa.github.io/national-municipality-conquest/
 
+## 公開ツール
+- データ統合ツール：https://yutaaaaaaaaaaaaaaaa.github.io/national-municipality-conquest/data-builder-v10.html
+
 ## ファイル構成
 - `index.html` : ゲーム画面
 - `style.css` : 画面デザイン
@@ -12,7 +15,8 @@ https://yutaaaaaaaaaaaaaaaa.github.io/national-municipality-conquest/
 - `data/criteria.json` : 19評価項目と評価方向
 - `data/cities.json` : 全国自治体の統計値と出典メタデータ
 - `data/population.json` : 人口データ
-- `data-builder-20261205.html` : 統計データ統合ツール
+- `data-builder-v10.html` : 19項目データ統合・検証ツール（既存値を保持する非破壊版）
+- `data-builder.html` : 最新統合ツールへの案内ページ
 - `scripts/build_municipality_data.py` : データ構築用スクリプト
 
 ## ゲーム仕様
