@@ -27,7 +27,10 @@
 
     <section class="map-section">
       <h2>全国領土マップ</h2>
-      <p>自治体をタップして選択し、獲得ボタンを押してください。</p>
+      <p>地図をタップするか、下の一覧から自治体を選択してください。離島は自治体名検索が便利です。</p>
+      <select id="municipalitySearch" aria-label="自治体名から選択">
+        <option value="">自治体名・都道府県から選択</option>
+      </select>
       <div id="map"></div>
       <p id="mapStatus">地図を読み込んでいます...</p>
     </section>
