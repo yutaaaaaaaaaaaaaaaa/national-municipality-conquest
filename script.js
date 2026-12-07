@@ -6,7 +6,7 @@ const SAVE_KEY = "municipality-conquest-game-v4";
 const PLAYERS = ["A", "B", "C"];
 const INITIAL_TERRITORIES = 5;
 const REQUIRED_STATS = 15; // 19項目中、最低15項目が必要
-const SEARCH_ATTEMPTS = 60;
+const SEARCH_ATTEMPTS = 300;
 
 let map;
 let mapReady = false;
@@ -168,29 +168,41 @@ const records = cities.map(city => ({
   for (const criterion of criteria) {
     const id = criterion.id;
 
+    // null・空文字を Number() で 0 と誤認しない
     const valid = records
+      .filter(record =>
+        record.values[id] !== null &&
+        record.values[id] !== undefined &&
+        record.values[id] !== "" &&
+        typeof record.values[id] !== "boolean" &&
+        Number.isFinite(Number(record.values[id]))
+      )
       .map(record => ({
         key: record.key,
         value: Number(record.values[id])
-      }))
-      .filter(item => Number.isFinite(item.value));
+      }));
 
     if (valid.length === 0) continue;
 
     valid.sort((a, b) => a.value - b.value);
 
+    // 同じ値には同じ平均順位を与える（同点を不当に分けない）
     const denominator = Math.max(1, valid.length - 1);
-
-    valid.forEach((item, index) => {
-      let score = (index / denominator) * 100;
-
-      if (criterion.direction !== "higher") {
-        score = 100 - score;
+    let start = 0;
+    while (start < valid.length) {
+      let end = start;
+      while (end + 1 < valid.length &&
+             valid[end + 1].value === valid[start].value) end++;
+      const averageRank = (start + end) / 2;
+      let score = (averageRank / denominator) * 100;
+      if (criterion.direction !== "higher") score = 100 - score;
+      for (let i = start; i <= end; i++) {
+        const key = valid[i].key;
+        if (!normalized[key]) normalized[key] = [];
+        normalized[key].push(score);
       }
-
-      if (!normalized[item.key]) normalized[item.key] = [];
-      normalized[item.key].push(score);
-    });
+      start = end + 1;
+    }
   }
 
   for (const record of records) {
@@ -441,7 +453,7 @@ function autoSetup() {
     const totals = createBalancedSetup();
 
     $("mapStatus").textContent =
-      "初期配置完了！A・B・Cに各5自治体を自動配置しました。";
+      "初期配置完了！A・B・Cに各5自治体を自動配置しました。（19項目中15項目以上の自治体を使用）";
 
     $("actionMessage").textContent =
       "初期配置完了。通常の陣取りを開始します。";
